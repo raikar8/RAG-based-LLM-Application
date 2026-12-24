@@ -1,0 +1,62 @@
+# Real-user journeys (written by Claude for this project). Run through the HTTP API, the same path the
+# web UI uses, so server-side chat history, source selection, streaming and persistence are exercised.
+#
+# expect (per turn), one of:
+#   base: <golden id>         graded with that golden item's key facts and reference answer
+#   must_include: [[alts]]    every group needs one alternative; `sources` lists where the facts live
+#                             (machine-checked against the paper text before every run)
+#   abstain: true             correct iff the system declines (the notebook can't answer)
+#   answer: true              open-ended: correct iff it answers (not abstains); groundedness recorded
+version: 1
+
+conversations:
+  - id: conv-transformer
+    why: Pronoun follow-ups ("it", "that") and a switch to another paper mid-conversation.
+    turns:
+      - {user: "What is the Transformer paper about?", expect: {answer: true}}
+      - {user: "How many heads does it use?", expect: {base: att-heads}}
+      - {user: "and what about BERT base?", expect: {must_include: [["a=12", "12 attention heads", "12 heads", "twelve"]], sources: ["1810.04805"]}}
+      - {user: "what dropout rate did the transformer use?", expect: {must_include: [["0.1"]], sources: ["1706.03762"]}}
+      - {user: "explain that more simply", expect: {answer: true}}
+  - id: conv-lora
+    why: A practitioner drilling down, each question depending on the previous answer.
+    turns:
+      - {user: "I'm fine-tuning a big model on one GPU. What's LoRA?", expect: {must_include: [["low-rank", "low rank"]], sources: ["2106.09685"]}}
+      - {user: "what rank did they use for gpt-3?", expect: {base: lora-rank-gpt3}}
+      - {user: "does it slow down inference?", expect: {base: lora-latency}}
+      - {user: "how does that compare with adapters?", expect: {base: lora-adapters-para}}
+  - id: conv-dpo
+    why: Short follow-ups with no noun at all.
+    turns:
+      - {user: "What is DPO?", expect: {must_include: [["direct preference optimization"]], sources: ["2305.18290"]}}
+      - {user: "what does beta do there", expect: {base: dpo-beta}}
+      - {user: "which dataset for dialogue?", expect: {base: dpo-dialogue-data}}
+  - id: conv-topic-switch
+    why: The history must not drag the old topic into a new question.
+    turns:
+      - {user: "How many parameters does BERT-large have?", expect: {must_include: [["340m"]], sources: ["1810.04805"]}}
+      - {user: "ok, different topic: what speedup does FlashAttention give on BERT-large?", expect: {base: flash-bert}}
+      - {user: "and on GPT-2?", expect: {must_include: [["3×", "3x", "3 times", "three times"]], sources: ["2205.14135"]}}
+  - id: conv-recover
+    why: After a question the notebook can't answer, the next answerable one must still work.
+    turns:
+      - {user: "How does Mamba's selection mechanism work?", expect: {abstain: true}}
+      - {user: "ok then, what are Self-RAG's reflection tokens?", expect: {base: srag-reflection}}
+
+scoping:
+  # The user ticks only some sources. Invariant: every citation comes from a ticked source.
+  - {id: scope-wrong-source, select: ["1810.04805"], user: "How many attention heads does the Transformer use?",
+     expect: {abstain: true}, why: "Asked about a paper the user unticked; BERT alone does not state the Transformer's head count."}
+  - {id: scope-right-source, select: ["2106.09685", "2305.18290"], user: "What does DPO replace in the standard RLHF pipeline?",
+     expect: {base: dpo-vs-rlhf}, why: "Answer lives in a ticked source; the other ticked source is a distractor."}
+  - {id: scope-unrelated, select: ["2310.11511"], user: "What is the core idea behind FlashAttention?",
+     expect: {abstain: true}, why: "Only Self-RAG ticked."}
+  - {id: scope-pair, select: ["1706.03762", "2205.14135"], user: "How does FlashAttention speed up the attention used in the Transformer?",
+     expect: {base: flash-idea}, why: "Both relevant papers ticked."}
+
+load:
+  # Concurrent users hitting the API at once. On one CPU and one local model server, requests queue;
+  # this measures how badly, which is the case for continuous batching on a GPU (lesson 15).
+  concurrency: [1, 2, 4]
+  questions_per_level: 8
+  dataset: user_v1

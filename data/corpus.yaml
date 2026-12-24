@@ -1,0 +1,70 @@
+# Demo corpus: landmark transformer / LLM papers from arXiv.
+#
+# The PDFs are NOT committed to git. Run `python scripts/download_corpus.py`
+# to fetch them into data/raw/. Licenses were checked on each arXiv abstract
+# page on 2026-12-24:
+#   - "arxiv-nonexclusive": arXiv's default license (personal use, no redistribution)
+#   - "cc-by-4.0": Creative Commons Attribution 4.0 (redistribution with attribution)
+#
+# `seed: true` papers form the starting notebook. Mamba is held back so the
+# "add a new source" flow (and its eval-coverage update) can be demonstrated live.
+
+notebook:
+  name: "Transformers & LLMs: landmark papers"
+  description: "From attention to state-space models — the papers behind modern LLMs."
+
+sources:
+  - arxiv_id: "1706.03762"
+    title: "Attention Is All You Need"
+    year: 2017
+    license: arxiv-nonexclusive
+    bytes: 2215244
+    seed: true
+  - arxiv_id: "1810.04805"
+    title: "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+    year: 2018
+    license: arxiv-nonexclusive
+    bytes: 775166
+    seed: true
+  - arxiv_id: "2001.08361"
+    title: "Scaling Laws for Neural Language Models"
+    year: 2020
+    license: arxiv-nonexclusive
+    bytes: 2493004
+    seed: true
+  - arxiv_id: "2005.11401"
+    title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"
+    year: 2020
+    license: arxiv-nonexclusive
+    bytes: 885323
+    seed: true
+  - arxiv_id: "2106.09685"
+    title: "LoRA: Low-Rank Adaptation of Large Language Models"
+    year: 2021
+    license: arxiv-nonexclusive
+    bytes: 1609513
+    seed: true
+  - arxiv_id: "2205.14135"
+    title: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness"
+    year: 2022
+    license: arxiv-nonexclusive
+    bytes: 2630825
+    seed: true
+  - arxiv_id: "2305.18290"
+    title: "Direct Preference Optimization: Your Language Model is Secretly a Reward Model"
+    year: 2023
+    license: cc-by-4.0
+    bytes: 1299212
+    seed: true
+  - arxiv_id: "2310.11511"
+    title: "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection"
+    year: 2023
+    license: cc-by-4.0
+    bytes: 1405127
+    seed: true
+  - arxiv_id: "2312.00752"
+    title: "Mamba: Linear-Time Sequence Modeling with Selective State Spaces"
+    year: 2023
+    license: cc-by-4.0
+    bytes: 1168615
+    seed: false

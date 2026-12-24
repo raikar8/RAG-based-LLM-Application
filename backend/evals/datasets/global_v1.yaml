@@ -1,0 +1,22 @@
+# Global ("sensemaking") questions: no single chunk answers them; the answer has to synthesise across
+# papers. There is no gold answer, so these are graded pairwise (which answer is better on each
+# criterion), the protocol of Edge et al. 2024 (GraphRAG, arXiv 2404.16130), with both answer orders
+# judged to cancel the LLM judge's position bias. Written by Claude for this project.
+version: 1
+questions:
+  - id: glob-themes
+    question: What major themes connect the papers in this collection?
+  - id: glob-efficiency
+    question: How do these papers address the computational cost of large neural networks?
+  - id: glob-retrieval
+    question: Which papers involve retrieving external text, and how do their approaches to retrieval differ?
+  - id: glob-adaptation
+    question: How do the papers approach adapting a pretrained model to new tasks or to human preferences?
+  - id: glob-benchmarks
+    question: Which evaluation benchmarks or tasks recur across several of the papers?
+  - id: glob-limitations
+    question: What limitations or open problems do the authors acknowledge across the papers?
+  - id: glob-lineage
+    question: How does the Transformer architecture shape the later work in this collection?
+  - id: glob-scale
+    question: How do the papers use scale (more data, parameters or compute) to improve results, and where do they argue scale is not enough?

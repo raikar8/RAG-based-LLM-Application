@@ -1,0 +1,71 @@
+# Real-user phrasings of the golden_v1 questions (written by Claude for this project).
+#
+# golden_v1 questions were written while reading the evidence, so they are clean, name their paper,
+# and reuse the paper's vocabulary: conditions that favour keyword search and flatter every system.
+# Real users of a notebook app type differently. Each item below re-asks one golden question the way
+# a user would, and inherits that question's gold evidence, sources and reference answer, so the two
+# phrasings form a *paired* test: the difference is the robustness gap.
+#
+# style tags (several may apply):
+#   casual      lowercase, conversational, filler words
+#   vague_ref   the paper is not named ("the attention paper", "that google one")
+#   typo        misspellings a fast typist makes
+#   abbrev      shorthand (attn, params, xformer, lr)
+#   task        the question is wrapped in what the user is trying to do
+#   terse       keyword search habits ("bert mask rate")
+#   multi_part  two asks in one message
+version: 1
+items:
+  - {base: att-heads, style: [casual, vague_ref], question: "how many heads does the original attention paper use?"}
+  - {base: att-bleu-ende, style: [abbrev, terse], question: "xformer bleu en-de wmt14"}
+  - {base: att-hardware, style: [casual, vague_ref], question: "what gpus did they train the attention is all you need models on"}
+  - {base: att-layers, style: [task], question: "I'm reimplementing the original Transformer encoder. How deep should I make it?"}
+  - {base: att-warmup, style: [abbrev, vague_ref, casual], question: "whats the lr schedule in the transformer paper? the warmup thing"}
+  - {base: att-label-smoothing, style: [typo], question: "what lable smoothing did the transfomer use?"}
+  - {base: att-sinusoid-para, style: [casual], question: "why sinusoidal positional encodings instead of learning them?"}
+  - {base: bert-mask-rate, style: [terse], question: "bert masking percentage"}
+  - {base: bert-mask-80, style: [casual, multi_part], question: "when bert picks a token to mask does it always become [MASK]? whats the split"}
+  - {base: bert-params, style: [abbrev], question: "bert base vs large param counts?"}
+  - {base: bert-data, style: [task], question: "I want to pretrain something like BERT. What text did they pretrain on?"}
+  - {base: bert-glue, style: [vague_ref, casual], question: "what did the big bert model get on the glue leaderboard"}
+  - {base: bert-nsp-para, style: [casual], question: "what's the other bert pretraining task, the one that isn't masking?"}
+  - {base: scal-shape, style: [casual, vague_ref], question: "does width vs depth matter much according to the kaplan scaling paper?"}
+  - {base: scal-8x-data, style: [task], question: "If I make my model 8 times bigger, how much more data do I need so it doesn't overfit?"}
+  - {base: scal-optimal-size, style: [abbrev, terse], question: "optimal model size vs compute scaling exponent"}
+  - {base: scal-convergence, style: [casual], question: "should i train big models to convergence if compute is the limit?"}
+  - {base: scal-diminishing-para, style: [casual, typo], question: "what happens if i keep making the netwrok bigger but dont add more data"}
+  - {base: rag-index-size, style: [casual, multi_part], question: "how big is the wikipedia index in the original RAG paper and how did they chunk it"}
+  - {base: rag-generator, style: [terse], question: "rag generator model size"}
+  - {base: rag-retriever, style: [casual, vague_ref], question: "what does the lewis et al retrieval paper use to retrieve docs?"}
+  - {base: rag-token-vs-seq, style: [task], question: "I need to pick between the two RAG variants for my project. How do RAG-Token and RAG-Sequence differ?"}
+  - {base: rag-mips, style: [abbrev, casual], question: "how does rag find the top k docs fast? some kind of nn search?"}
+  - {base: lora-savings, style: [casual, multi_part], question: "how much memory and how many trainable params does lora save on gpt3 vs full finetuning"}
+  - {base: lora-latency, style: [task], question: "We serve models with strict latency SLOs. Will LoRA slow down inference?"}
+  - {base: lora-checkpoint, style: [terse, abbrev], question: "lora gpt3 ckpt size reduction"}
+  - {base: lora-rank-gpt3, style: [casual], question: "what rank should i use for lora on gpt-3 sized models"}
+  - {base: lora-adapters-para, style: [casual, vague_ref], question: "why are adapter layers bad for serving, per the low-rank adaptation paper?"}
+  - {base: flash-idea, style: [casual], question: "explain flashattention like im new to this"}
+  - {base: flash-bert, style: [abbrev, terse], question: "flashattn bert-large speedup"}
+  - {base: flash-pathx, style: [typo], question: "what accuracy does flash attention get on path-x"}
+  - {base: flash-memory, style: [casual], question: "flashattention moves less data between which kinds of gpu memory?"}
+  - {base: flash-backward, style: [task], question: "I'm writing a fused attention kernel. How does FlashAttention handle the backward pass without storing the attention matrix?"}
+  - {base: flash-path256, style: [terse], question: "block sparse flash attention path-256 accuracy"}
+  - {base: dpo-vs-rlhf, style: [casual], question: "what part of rlhf does dpo get rid of?"}
+  - {base: dpo-bradley-terry, style: [casual, vague_ref], question: "which preference model is the 'your language model is secretly a reward model' paper built on?"}
+  - {base: dpo-beta, style: [task], question: "I'm tuning DPO. What happens if I raise beta?"}
+  - {base: dpo-dialogue-data, style: [casual, multi_part], question: "what dialogue dataset did dpo use and how big is it"}
+  - {base: dpo-judge, style: [casual], question: "how did the dpo people evaluate summaries without humans?"}
+  - {base: dpo-sentiment-para, style: [casual, typo], question: "in the dpo sentiment experiment where do the promts come from?"}
+  - {base: srag-reflection, style: [casual], question: "what are the special tokens self-rag uses?"}
+  - {base: srag-data-size, style: [terse], question: "self-rag training set size"}
+  - {base: srag-sizes, style: [casual], question: "what sizes of self rag models are there"}
+  - {base: srag-critic, style: [task], question: "I want to build training data like Self-RAG. How did they get reflection tokens into the corpus?"}
+  - {base: srag-popqa, style: [abbrev, terse], question: "popqa long tail subset size self-rag"}
+  - {base: multi-params, style: [casual], question: "is bert-large bigger than the bart generator in rag?"}
+  - {base: multi-heads, style: [casual, multi_part], question: "transformer vs bert base, how many heads each?"}
+  - {base: multi-layers, style: [abbrev], question: "num layers: transformer encoder vs bert-large?"}
+  - {base: multi-reward, style: [casual], question: "how do dpo and self-rag each use reward models?"}
+  # Users also ask things the notebook can't answer; they phrase those casually too.
+  - {base: un-cost, style: [casual], question: "how much $ did it cost to train the big transformer?"}
+  - {base: un-gpt4-context, style: [terse], question: "gpt-4 context length"}
+  - {base: oos-capital, style: [casual], question: "btw whats the capital of australia"}

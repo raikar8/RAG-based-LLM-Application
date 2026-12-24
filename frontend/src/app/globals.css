@@ -1,0 +1,170 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------------------------------------
+   Design tokens. Warm "paper" neutrals for reading, one indigo accent, and one color per harness
+   layer (guide / tool / model / sensor) used consistently across chat, inspector and lab.
+   ------------------------------------------------------------------------------------------------ */
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #f0eee8;
+  --surface-3: #e8e5dd;
+  --border: #e3dfd6;
+  --border-strong: #cfcabe;
+  --text: #1b1a17;
+  --muted: #6a665d;
+  --faint: #9a958b;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eceafd;
+  --accent-text: #ffffff;
+  --guide: #0284c7;
+  --guide-soft: #e0f2fe;
+  --tool: #d97706;
+  --tool-soft: #fef3c7;
+  --model: #7c3aed;
+  --model-soft: #ede9fe;
+  --sensor: #059669;
+  --sensor-soft: #d1fae5;
+  --danger: #e11d48;
+  --danger-soft: #ffe4e6;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --ok: #047857;
+  --ok-soft: #d1fae5;
+  --shadow: 0 1px 2px rgb(20 18 12 / 0.05), 0 4px 16px rgb(20 18 12 / 0.05);
+  --shadow-lg: 0 10px 40px rgb(20 18 12 / 0.14);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --seq-track: #cce3fd; --seq-fill: #257de0;
+  --status-good: #0aac23; --status-warning: #fbb315; --status-serious: #f18a59; --status-critical: #dc3c3d;
+  --viz-neutral: #efefef;
+}
+
+.dark {
+  --bg: #0e0f11;
+  --surface: #15171a;
+  --surface-2: #1b1e22;
+  --surface-3: #23272c;
+  --border: #272a30;
+  --border-strong: #3a3e45;
+  --text: #ecebe7;
+  --muted: #a19d94;
+  --faint: #6f6b64;
+  --accent: #8b87f7;
+  --accent-hover: #a5a2fb;
+  --accent-soft: #23224a;
+  --accent-text: #0e0f11;
+  --guide: #38bdf8;
+  --guide-soft: #0c2a3a;
+  --tool: #fbbf24;
+  --tool-soft: #332409;
+  --model: #a78bfa;
+  --model-soft: #26193f;
+  --sensor: #34d399;
+  --sensor-soft: #0b2e23;
+  --danger: #fb7185;
+  --danger-soft: #3a0f1a;
+  --warn: #fbbf24;
+  --warn-soft: #332409;
+  --ok: #34d399;
+  --ok-soft: #0b2e23;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.25);
+  --shadow-lg: 0 10px 40px rgb(0 0 0 / 0.55);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --seq-track: #0e3d7e; --seq-fill: #338ced;
+  --viz-neutral: #383838;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-guide: var(--guide);
+  --color-guide-soft: var(--guide-soft);
+  --color-tool: var(--tool);
+  --color-tool-soft: var(--tool-soft);
+  --color-model: var(--model);
+  --color-model-soft: var(--model-soft);
+  --color-sensor: var(--sensor);
+  --color-sensor-soft: var(--sensor-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-lg);
+}
+
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: color-mix(in oklab, var(--accent) 25%, transparent); }
+
+/* Thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+/* ---------- Markdown answers & lesson prose ---------- */
+.prose-gw { line-height: 1.7; font-size: 0.95rem; }
+.prose-gw > * + * { margin-top: 0.75em; }
+.prose-gw h1, .prose-gw h2, .prose-gw h3 { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
+.prose-gw h2 { font-size: 1.2rem; margin-top: 1.4em; }
+.prose-gw h3 { font-size: 1.02rem; margin-top: 1.2em; }
+.prose-gw ul { list-style: disc; padding-left: 1.3em; }
+.prose-gw ol { list-style: decimal; padding-left: 1.3em; }
+.prose-gw li + li { margin-top: 0.3em; }
+.prose-gw a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.prose-gw strong { font-weight: 650; }
+.prose-gw code {
+  font-family: var(--font-mono); font-size: 0.85em; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.1em 0.35em;
+}
+.prose-gw pre {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.9em 1em; overflow-x: auto; font-size: 0.82rem; line-height: 1.55;
+}
+.prose-gw pre code { background: none; border: 0; padding: 0; }
+.prose-gw blockquote { border-left: 3px solid var(--accent); padding-left: 0.9em; color: var(--muted); }
+.prose-gw table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.prose-gw th, .prose-gw td { border: 1px solid var(--border); padding: 0.45em 0.6em; text-align: left; vertical-align: top; }
+.prose-gw th { background: var(--surface-2); font-weight: 600; }
+.prose-gw .katex { font-size: 1.02em; }
+
+/* ---------- Motion ---------- */
+@keyframes gw-pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.gw-running { animation: gw-pulse-ring 1.2s ease-out infinite; }
+@keyframes gw-caret { 50% { opacity: 0; } }
+.gw-caret::after { content: "▍"; margin-left: 1px; color: var(--accent); animation: gw-caret 1s steps(1) infinite; }
+@keyframes gw-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.gw-fade-in { animation: gw-fade-in 0.25s ease-out both; }
+@keyframes gw-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.gw-shimmer {
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%);
+  background-size: 800px 100%; animation: gw-shimmer 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-running, .gw-caret::after, .gw-fade-in, .gw-shimmer { animation: none; }
+}
