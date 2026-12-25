@@ -28,11 +28,12 @@ from langgraph.config import get_stream_writer
 from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
+from groundwork.config import get_settings
 from groundwork.guardrails.citations import check_citations, ids_in, strip_invalid
 from groundwork.guardrails.grounding import check_grounding
 from groundwork.guardrails.injection import check_injection
 from groundwork.guardrails.pii import redact
-from groundwork.guardrails.safety import moderate
+from groundwork.guardrails.safety import SafetyVerdict, moderate
 from groundwork.harness import prompts as P
 from groundwork.harness.config import HarnessContext
 from groundwork.harness.search import search
@@ -183,7 +184,11 @@ async def guard_input(state: RagState, runtime: Runtime[HarnessContext]):
     if not cfg.input_guards:
         return {}, {"skipped": True}
     q = state["question"]
-    inj, safe = await asyncio.gather(check_injection(q), moderate(q))
+    if get_settings().safety_on_input:
+        inj, safe = await asyncio.gather(check_injection(q), moderate(q))
+    else:  # content safety runs on the answer instead (guard_output); see experiment E9b
+        inj, safe = await check_injection(q), SafetyVerdict(safe=True, categories=[], raw="output only",
+                                                             available=False)
     flags = []
     if inj.flagged:
         flags.append({"guard": "prompt_injection", "stage": "input", "score": inj.score})

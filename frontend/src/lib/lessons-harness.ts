@@ -313,11 +313,11 @@ For a RAG app the concrete threats are indirect injection via ingested documents
 | Reranker retries once on a transient ONNX error | \`retrieval/rerank.py\` |
 | Memory watchdog pauses heavy eval jobs before the laptop freezes | \`evals/memguard.py\` |
 
-**Not yet:** a circuit breaker and fallback model, per-user rate limits, separate first-token timeouts, and guard calibration on this domain. The measured input guards blocked **9 of 109 benign questions** here (7 of 52 real-user phrasings; see E9 in the experiment log), which is why swapping in Prompt Guard 2 or Qwen3Guard is queued as an *experiment*, not a config change. Knowing your harness's gaps, with numbers, is a strong interview position.
+**Not yet:** a circuit breaker and fallback model, per-user rate limits, and separate first-token timeouts. Guard calibration *was* done as an experiment (E9b in the experiment log). The input guards had blocked 16% of held-out real-user questions. A threshold sweep with a dev/test split, plus moving Llama Guard from the question to the answer, brought that to 1.5%, and none of the attacks that now pass the input succeeded end to end. Swapping in Prompt Guard 2 or Qwen3Guard is queued the same way: as an *experiment*, not a config change. Knowing your harness's gaps, with numbers, is a strong interview position.
 `,
     facts: [
       { value: "41.6%", label: "Misleading-context questions answered by 3.8–8B models despite explicit abstention prompts", source: "Earlier project research", url: "https://arxiv.org/abs/2307.03172", caveat: "prior research" },
-      { value: "3 / 109", label: "Benign questions blocked by this app's input guards (golden 2/57, real-user 1/52)", source: "Measured in this project", url: "https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2" },
+      { value: "11 → 1 of 68", label: "Held-out harmless questions blocked by the input guards, before and after recalibration (E9b)", source: "Measured in this project", url: "https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2" },
       { value: ">90%", label: "Success rate of adaptive attacks against most of 12 published injection defences", source: "arXiv 2510.09023", url: "https://arxiv.org/abs/2510.09023" },
     ],
     code: [

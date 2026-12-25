@@ -91,6 +91,18 @@ def mcnemar_exact(a: Sequence[bool], b: Sequence[bool]) -> dict:
     return {"b01": b01, "b10": b10, "p": float(p)}
 
 
+def wilson_ci(hits: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a proportion. Unlike the bootstrap, it stays sensible at 0/n and n/n:
+    0 benign blocks out of 52 is not "a 0% rate", it is "somewhere between 0% and about 7%"."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = hits / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
 def percentile(values: Sequence[float], q: float) -> float | None:
     x = [v for v in values if v is not None]
     return float(np.percentile(x, q)) if x else None

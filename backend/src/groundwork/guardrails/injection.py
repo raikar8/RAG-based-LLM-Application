@@ -47,8 +47,9 @@ def _windows(text: str, size: int = 1500, overlap: int = 200) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size - overlap)]
 
 
-def _score_many(texts: list[str]) -> list[InjectionVerdict]:
+def _score_many(texts: list[str], threshold: float | None = None) -> list[InjectionVerdict]:
     s = get_settings()
+    threshold = s.injection_threshold if threshold is None else threshold
     pipe = _pipe()
     verdicts: list[InjectionVerdict] = []
     for t in texts:
@@ -60,7 +61,7 @@ def _score_many(texts: list[str]) -> list[InjectionVerdict]:
                     best_score, best_label = float(r["score"]), r["label"]
         verdicts.append(
             InjectionVerdict(
-                flagged=best_score >= s.injection_threshold,
+                flagged=best_score >= threshold,
                 score=round(best_score, 4),
                 label=best_label,
                 model=s.injection_model,
@@ -74,4 +75,5 @@ async def check_injection(text: str) -> InjectionVerdict:
 
 
 async def check_injection_batch(texts: list[str]) -> list[InjectionVerdict]:
-    return await asyncio.to_thread(_score_many, texts)
+    """Document chunks at ingestion: uses ``injection_chunk_threshold``, separate from the question threshold."""
+    return await asyncio.to_thread(_score_many, texts, get_settings().injection_chunk_threshold)

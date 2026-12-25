@@ -587,8 +587,8 @@ Golden set from real questions → offline gate in CI → shadow → 5% canary w
 
 1. **The judge I didn't trust.** Built an LLM judge, measured κ = 0.09 against human key-fact labels, demoted it to secondary, made key-fact matching primary.
 2. **Where the latency actually was.** 44 s end to end, 29 s to first token, generation 31 s; prefill ~50 tokens/s on CPU, so cutting context tokens beat decode tricks.
-3. **Reranker trade-off.** bge-v2-m3 scored higher on retrieval but took 3.57 s vs 0.66 s for jina-turbo; ran both through end-to-end evals to see whether better MRR turns into better answers.
-4. **Guard over-refusal.** Input guards blocked 9 of 109 benign questions, 7 of them terse real-user phrasings; queued alternative guards as experiments instead of swapping on an anecdote.
+3. **Reranker trade-off.** bge-v2-m3 scored higher on retrieval but was several times slower than jina-turbo. End to end, both got 13 of 16 correct and bge cost +3.8 s per question, so jina stayed the default: better MRR didn't turn into better answers.
+4. **Guard over-refusal.** Input guards blocked 16% of held-out real-user questions. Ran a calibration with a dev/test split, found that some harmless questions score 1.000 like attacks (so no threshold fixes them), moved Llama Guard from the question to the answer: over-refusal 1.5%, and 0 of 15 attacks that now pass the input succeeded end to end. Also owned a flaw in my own pre-registered decision rule.
 5. **Adding a source.** Idempotent, incremental ingestion keyed by content hash, versioned chunks, an index alias for blue/green rebuilds.
 6. **Memory on a 16 GB laptop.** The eval suite froze the machine once; built a memory watchdog that pauses and then aborts heavy steps.
 

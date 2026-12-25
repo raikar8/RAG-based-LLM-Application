@@ -131,7 +131,7 @@ def main() -> None:
     p.add_argument("--force", action="store_true", help="add to a target that already has notebooks")
     p = sub.add_parser("eval", help="offline evals over the golden set (stop the API first: embedded Qdrant)")
     p.add_argument("kind", choices=["validate", "retrieval", "e2e", "judge", "global", "journeys", "lifecycle",
-                                    "report"])
+                                    "report", "guards"])
     p.add_argument("--configs", help="comma-separated config names (default: all for retrieval)")
     p.add_argument("--limit", type=int, help="only the first N questions (smoke test)")
     p.add_argument("--judge-inline", action="store_true",
@@ -210,6 +210,10 @@ def main() -> None:
             from groundwork.evals import report
 
             report.main(args.configs)  # --configs RUN_ID (optional)
+        elif args.kind == "guards":  # input-guard calibration (needs Ollama with llama-guard3:1b)
+            from groundwork.evals import guards
+
+            guards.main(args.configs)  # --configs verify: end-to-end check of the configured guards
         elif args.kind == "global":
             from groundwork.evals import global_eval
 

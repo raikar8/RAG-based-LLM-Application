@@ -259,7 +259,7 @@ as stale.
 
 ```mermaid
 flowchart TB
-    S((start)) --> gi[guard_input<br/><i>Llama Guard, injection check</i>]
+    S((start)) --> gi[guard_input<br/><i>injection check</i>]
     gi -->|blocked| fin
     gi --> route{route}
     route -->|chit-chat| cc[chitchat] --> fin
@@ -361,8 +361,10 @@ Postgres as StatefulSets (or managed equivalents); the drift job as a CronJob. D
 
 **Security and privacy**
 - All models local; containers run with `HF_HUB_OFFLINE=1`, so nothing is fetched at runtime.
-- Input guardrails: Llama Guard 3 (harmful requests), DeBERTa prompt-injection classifier (on questions
-  *and* on every ingested chunk, with quarantine). Presidio masks personal data in questions before they
+- Input guardrails: DeBERTa prompt-injection classifier on questions (threshold 0.999) *and* on every
+  ingested chunk (threshold 0.95, with quarantine). Llama Guard 3 on questions is off by default
+  (`GW_SAFETY_ON_INPUT`): experiment E9b measured it blocking 8 of 68 benign held-out questions, mostly
+  terse keyword queries, so content safety runs on the answer instead. Presidio masks personal data in questions before they
   are written to the query log, and in answers before they are shown.
 - Output guardrails: grounding check, citation validation, Llama Guard on the answer.
 - Containers run as non-root users; data stores bind to `127.0.0.1` only; secrets live in a git-ignored
@@ -431,7 +433,7 @@ Short records; each states the decision, the main alternative, and why.
 | **BM25** sparse vectors | fastembed `Qdrant/bm25` | Exact terms, numbers, names; beat dense on our set | `retrieval/embeddings.py` | ingest, query | ✅ |
 | **jina-reranker-v1-turbo-en** | fastembed (ONNX) | Fast cross-encoder on CPU (1.7 s/query) | `retrieval/rerank.py` | query | ✅ default |
 | **bge-reranker-v2-m3** (int8) | fastembed (ONNX) | +0.12 MRR, for GPU deployments | `GW_RERANK_MODEL` | query, eval | ✅ tested |
-| **Llama Guard 3 1B** | Ollama `llama-guard3:1b` | Harmful-content classification of questions and answers | `guardrails/safety.py` | query | ✅ |
+| **Llama Guard 3 1B** | Ollama `llama-guard3:1b` | Harmful-content classification of answers (questions too if `GW_SAFETY_ON_INPUT=true`) | `guardrails/safety.py` | query | ✅ |
 | **ProtectAI DeBERTa-v3 prompt-injection v2** | Hugging Face | Detects injected instructions in questions and in documents | `guardrails/injection.py` | ingest, query | ✅ |
 | **Vectara HHEM** | Hugging Face `hallucination_evaluation_model` | Per-sentence groundedness score against the passages | `guardrails/grounding.py` | query, eval | ✅ |
 | **Llama 3.2 3B** (judge) | Ollama `llama3.2` | Grades answers in evals; different family from the generator | `evals/runner.py` | eval | ✅ |

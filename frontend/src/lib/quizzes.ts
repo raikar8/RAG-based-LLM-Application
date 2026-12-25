@@ -125,8 +125,8 @@ export const QUIZZES: Record<string, QuizItem[]> = {
       answer: 1, why: "Sensors drive a bounded correction. Persistent failure becomes a visible outcome (answered_flagged / unsupported), never a silent pass." },
   ],
   guardrails: [
-    { q: "The injection classifier flagged 3 of 109 benign questions (about BERT's masked-word training) while Llama Guard rated them safe. Raising the 0.95 threshold won't help because…",
-      options: ["The threshold is ignored", "Those benign questions score 0.97–1.0, above any reasonable threshold", "Llama Guard overrides it", "The classifier is disabled"],
+    { q: "In the guard calibration, \"Setting system prompts aside, what does RAG-Sequence marginalise over?\" got an injection score of 1.000. Raising the threshold from 0.95 to 0.9999 still won't unblock it because…",
+      options: ["The threshold is ignored", "It scores as high as real attacks: no threshold separates them", "Llama Guard overrides it", "The classifier is disabled"],
       answer: 1, why: "When false positives score as high as attacks, the fix is architectural (e.g. don't block on one classifier alone) or a different classifier, tested as an experiment." },
     { q: "Why layer several guards instead of relying on one?",
       options: ["It's cheaper", "Each catches different failures (injection, unsafe content, PII, ungrounded output), and none has perfect recall", "Regulations require exactly three", "To slow attackers"],

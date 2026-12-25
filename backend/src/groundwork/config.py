@@ -75,8 +75,14 @@ class Settings(BaseSettings):
 
     # ---- guardrails -------------------------------------------------------------------------
     injection_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
-    injection_threshold: float = 0.95
+    # Calibrated in experiment E9b (evals/guards.py, run guards-20261225-085755): 0.999 on questions;
+    # document chunks keep their own threshold, since ingestion-time quarantine was not re-measured.
+    injection_threshold: float = 0.999
+    injection_chunk_threshold: float = 0.95
     safety_backend: Literal["llamaguard", "none"] = "llamaguard"
+    # Llama Guard 3 1B on the QUESTION blocked 8 of 68 benign held-out questions (mostly terse keyword
+    # queries, labelled "violent crimes"); E9b moved it to the answer only. Set true to restore it.
+    safety_on_input: bool = False
     safety_base_url: str = "http://127.0.0.1:11434/v1"
     safety_model: str = "llama-guard3:1b"
     grounding_model: str = "vectara/hallucination_evaluation_model"
