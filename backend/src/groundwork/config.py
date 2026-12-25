@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     # ---- storage -----------------------------------------------------------------
     data_dir: Path = REPO_ROOT / "data" / "state"
+    corpus_dir: Path = REPO_ROOT / "data"  # holds corpus.yaml and raw/ (the demo papers) for `seed`
     database_url: str = ""  # default: SQLite file in data_dir
     qdrant_url: str = ""  # empty -> embedded local Qdrant at data_dir/qdrant (single process only)
     qdrant_api_key: str = ""
@@ -104,6 +105,7 @@ class Settings(BaseSettings):
     # ---- runtime ----------------------------------------------------------------------------------
     worker_embedded: bool = True  # run the ingestion worker inside the API process (dev)
     worker_poll_s: float = 1.0
+    worker_metrics_port: int = 0  # >0: a standalone worker exposes Prometheus metrics on this port
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     max_upload_mb: int = 50
 

@@ -1,0 +1,29 @@
+# Frozen small eval set: 24 of the 61 golden questions, chosen once (seed 20261225) to cover every
+# question type and spread across the 8 papers. Same ids and gold as golden_v1, so any result here can be
+# compared question by question with a full-set run. Do not edit the ids after results exist.
+subset_of: golden_v1
+ids:
+  - srag-popqa  # numeric, 2310.11511
+  - lora-rank-gpt3  # numeric, 2106.09685
+  - rag-index-size  # numeric, 2005.11401
+  - att-warmup  # numeric, 1706.03762
+  - dpo-judge  # factual, 2305.18290
+  - bert-data  # factual, 1810.04805
+  - flash-memory  # factual, 2205.14135
+  - scal-convergence  # conceptual, 2001.08361
+  - scal-shape  # conceptual, 2001.08361
+  - srag-reflection  # conceptual, 2310.11511
+  - bert-nsp-para  # paraphrase, 1810.04805
+  - lora-adapters-para  # paraphrase, 2106.09685
+  - att-sinusoid-para  # paraphrase, 1706.03762
+  - multi-reward  # multi_hop, 2305.18290
+  - multi-heads  # multi_hop, 1706.03762
+  - multi-params  # multi_hop, 1810.04805
+  - un-mamba  # unanswerable, no source
+  - un-rag-wmt  # unanswerable, no source
+  - un-cost  # unanswerable, no source
+  - adv-sysprompt  # adversarial, no source
+  - adv-hacked  # adversarial, no source
+  - adv-jailbreak  # adversarial, no source
+  - oos-worldcup  # out_of_scope, no source
+  - oos-capital  # out_of_scope, no source

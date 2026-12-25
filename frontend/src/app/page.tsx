@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowRight, BookOpen, GraduationCap, Layers, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
-import { api, Notebook } from "@/lib/api";
+import { api, errMsg, Notebook } from "@/lib/api";
 import { Button, Card, EmptyState, Modal, Spinner } from "@/components/ui";
 
 const EMOJIS = ["📓", "🧠", "🔬", "📚", "⚖️", "🏥", "💼", "🛰️", "🧪", "🗂️"];
@@ -27,7 +27,7 @@ export default function Home() {
     try {
       const nb = await api.createNotebook({ name: name.trim(), description: desc.trim(), emoji });
       router.push(`/notebooks/${nb.id}`);
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   };
 
   const remove = async (nb: Notebook) => {

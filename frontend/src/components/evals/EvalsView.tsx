@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FlaskConical } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, Json } from "@/lib/api";
 import { Card, EmptyState, Segmented, Spinner, cn } from "@/components/ui";
 import { E2EReport, GlobalReport, RetrievalReport } from "./Reports";
 
@@ -12,14 +12,15 @@ export function EvalsView() {
   const [runs, setRuns] = useState<any[] | null>(null);
   const [kind, setKind] = useState<"e2e" | "retrieval" | "global" | "method">("e2e");
   const [sel, setSel] = useState<string | null>(null);
-  const [exp, setExp] = useState<any>(null);
+  const [loaded, setLoaded] = useState<{ id: string; exp: Json } | null>(null);
   const [err, setErr] = useState("");
 
   useEffect(() => { api.evalRuns().then(setRuns).catch((e) => setErr(String(e))); }, []);
   const ofKind = (runs ?? []).filter((r) => r.run_id.startsWith(kind));
   // Pick the largest (most complete) run of this kind by default: smoke tests are tiny.
   const current = sel && ofKind.some((r) => r.run_id === sel) ? sel : [...ofKind].sort((a, b) => (b.n ?? 0) - (a.n ?? 0) || (a.run_id < b.run_id ? 1 : -1))[0]?.run_id;
-  useEffect(() => { setExp(null); if (current) api.evalRun(current).then(setExp).catch((e) => setErr(String(e))); }, [current]);
+  useEffect(() => { if (current) api.evalRun(current).then((e) => setLoaded({ id: current, exp: e })).catch((e) => setErr(String(e))); }, [current]);
+  const exp = loaded && loaded.id === current ? loaded.exp : null;  // a stale run never shows under a new selection
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-8">

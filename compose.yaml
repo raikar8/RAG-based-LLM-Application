@@ -1,0 +1,318 @@
+# Groundwork: the whole stack on one machine.
+#
+#   docker compose up -d --build                      # core: web, api, worker, qdrant, postgres
+#   docker compose --profile observability up -d      # + Prometheus (metrics) and Grafana (dashboards)
+#   docker compose --profile tracing up -d            # + Langfuse (per-request traces); needs ~4 GB more RAM
+#   docker compose --profile ollama up -d             # run the models in a container too (Linux / GPU hosts)
+#   docker compose up -d --scale worker=3             # more ingestion workers (they share one job queue)
+#
+# Secrets come from .env (copy .env.example, or run scripts/make-env.ps1). Nothing secret is in this file.
+# By default the models are served by Ollama on the HOST (host.docker.internal:11434): on a laptop that
+# avoids a second 7 GB copy of the models inside Docker's VM.
+
+x-backend: &backend
+  # Built once (by the api service below); models and worker reuse the same image.
+  image: groundwork-backend:${GW_IMAGE_TAG:-dev}
+  pull_policy: never
+  restart: unless-stopped
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # Docker Desktop provides this name; Linux needs the mapping
+  volumes:
+    - data:/data
+    - ${HF_CACHE:-hf_cache}:/models/hf
+    - ${FASTEMBED_CACHE:-fastembed_cache}:/models/fastembed
+  environment: &backend-env
+    GW_ENV: prod
+    GW_LOG_JSON: "true"
+    GW_DATABASE_URL: postgresql+asyncpg://groundwork:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/groundwork
+    GW_QDRANT_URL: http://qdrant:6333
+    GW_WORKER_EMBEDDED: "false"
+    GW_CORPUS_DIR: /corpus
+    GW_LLM_BASE_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}/v1
+    GW_EMBED_BASE_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}/v1
+    GW_SAFETY_BASE_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}/v1
+    GW_JUDGE_BASE_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}/v1
+    GW_LLM_MODEL: ${GW_LLM_MODEL:-qwen3.5:4b}
+    GW_RERANK_MODEL: ${GW_RERANK_MODEL:-jinaai/jina-reranker-v1-turbo-en}
+    GW_CORS_ORIGINS: '["${PUBLIC_WEB_URL:-http://localhost:3000}"]'
+    # Tracing is off unless the tracing profile's keys are set in .env.
+    GW_LANGFUSE_HOST: ${GW_LANGFUSE_HOST:-}
+    GW_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+    GW_LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+    HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+
+services:
+  # ---------------------------------------------------------------- data stores
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: groundwork
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: groundwork
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-langfuse-db.sh:/docker-entrypoint-initdb.d/init-langfuse-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U groundwork -d groundwork"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy: { resources: { limits: { memory: 512m } } }
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0          # matches qdrant-client 1.21 in uv.lock
+    restart: unless-stopped
+    volumes:
+      - qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"             # dashboard at http://localhost:6333/dashboard (local only)
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy: { resources: { limits: { memory: 1g } } }
+
+  # ---------------------------------------------------------------- one-shot: fetch models into the cache volumes
+  models:
+    <<: *backend
+    restart: "no"
+    entrypoint: ["python", "scripts/download_models.py"]
+    command: []
+    healthcheck: { disable: true }
+
+  # ---------------------------------------------------------------- application
+  api:
+    <<: *backend
+    build:
+      context: ./backend
+    pull_policy: build
+    command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8010:8000"
+    volumes:
+      - data:/data
+      - ${HF_CACHE:-hf_cache}:/models/hf
+      - ${FASTEMBED_CACHE:-fastembed_cache}:/models/fastembed
+      # The demo corpus, read-only, for `docker compose run --rm api seed` (papers from scripts/download_corpus.py).
+      - ./data/corpus.yaml:/corpus/corpus.yaml:ro
+      - ./data/raw:/corpus/raw:ro
+      # Saved eval runs, read-only, for the Evals page (they are produced by `groundwork eval` on the host).
+      - ./backend/evals/results:/app/evals/results:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      models: { condition: service_completed_successfully }
+    deploy: { resources: { limits: { memory: 3g } } }
+
+  worker:
+    <<: *backend
+    command: ["worker"]
+    environment:
+      <<: *backend-env
+      GW_WORKER_METRICS_PORT: "9101"
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      models: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9101/metrics > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+    deploy: { resources: { limits: { memory: 4g } } }   # Docling's layout model peaks here while parsing
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8010}
+    image: groundwork-web:${GW_IMAGE_TAG:-dev}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      api: { condition: service_started }
+    deploy: { resources: { limits: { memory: 512m } } }
+
+  # ---------------------------------------------------------------- profile: ollama (models in a container)
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    # On an NVIDIA host, uncomment to give Ollama the GPU:
+    # deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] } } }
+
+  ollama-pull:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    restart: "no"
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        for m in ${GW_LLM_MODEL:-qwen3.5:4b} qwen3-embedding:0.6b llama-guard3:1b llama3.2:latest;
+        do ollama pull $$m || exit 1; done
+
+  # ---------------------------------------------------------------- profile: observability (metrics + dashboards)
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    deploy: { resources: { limits: { memory: 512m } } }
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on: [prometheus]
+    deploy: { resources: { limits: { memory: 384m } } }
+
+  # ---------------------------------------------------------------- profile: tracing (Langfuse v4, self-hosted)
+  # Adapted from Langfuse's official docker-compose.yml (MIT). Its Postgres is ours (a second database);
+  # the optional AI gateway is left out. UI at http://localhost:3100.
+  langfuse-worker:
+    profiles: ["tracing"]
+    image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4}
+    restart: unless-stopped
+    depends_on: &langfuse-deps
+      postgres: { condition: service_healthy }
+      langfuse-minio: { condition: service_healthy }
+      langfuse-redis: { condition: service_healthy }
+      langfuse-clickhouse: { condition: service_healthy }
+    environment: &langfuse-env
+      NEXTAUTH_URL: http://localhost:3100
+      DATABASE_URL: postgresql://groundwork:${POSTGRES_PASSWORD}@postgres:5432/langfuse
+      SALT: ${LANGFUSE_SALT:-}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-}
+      TELEMETRY_ENABLED: "false"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-}
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: ${REDIS_AUTH:-}
+
+  langfuse-web:
+    profiles: ["tracing"]
+    image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4}
+    restart: unless-stopped
+    depends_on: *langfuse-deps
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-}
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://langfuse-minio:9000
+      # Headless setup: org, project, API keys and the first login are created on first start, so the
+      # API can send traces without anyone clicking through the Langfuse UI.
+      LANGFUSE_INIT_ORG_ID: groundwork
+      LANGFUSE_INIT_ORG_NAME: Groundwork
+      LANGFUSE_INIT_PROJECT_ID: groundwork
+      LANGFUSE_INIT_PROJECT_NAME: Groundwork
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-admin@groundwork.local}
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
+
+  langfuse-clickhouse:
+    profiles: ["tracing"]
+    image: clickhouse/clickhouse-server:26.3.62.3
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+    volumes:
+      - langfuse_clickhouse:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  langfuse-minio:
+    profiles: ["tracing"]
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+    volumes:
+      - langfuse_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  langfuse-redis:
+    profiles: ["tracing"]
+    image: redis:7
+    restart: unless-stopped
+    command: --requirepass ${REDIS_AUTH:-} --maxmemory-policy noeviction
+    volumes:
+      - langfuse_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_AUTH:-}", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+volumes:
+  data: {}
+  pgdata: {}
+  qdrant: {}
+  hf_cache: {}
+  fastembed_cache: {}
+  ollama: {}
+  prometheus: {}
+  grafana: {}
+  langfuse_clickhouse: {}
+  langfuse_clickhouse_logs: {}
+  langfuse_minio: {}
+  langfuse_redis: {}

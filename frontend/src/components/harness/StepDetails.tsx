@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Check, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
-import type { CandidateBrief, StepEvent } from "@/lib/api";
+import type { CandidateBrief, Json, StepEvent } from "@/lib/api";
 import { Badge, cn, fmtMs } from "@/components/ui";
 
 function ScoreBar({ value, tone = "accent", max = 1 }: { value: number | null | undefined; tone?: "accent" | "ok" | "warn" | "danger" | "tool"; max?: number }) {
@@ -169,7 +169,7 @@ export function StepDetails({ step }: { step: StepEvent }) {
                 <span className="font-mono text-[11px]">min {d.grounding.score_min?.toFixed(2)}</span>
               </div>
               <div className="space-y-1.5">
-                {(d.grounding.sentences || []).map((s: any, i: number) => (
+                {(d.grounding.sentences || []).map((s: Json, i: number) => (
                   <div key={i} className="flex items-start gap-1.5 text-[11.5px]">
                     {s.supported ? <Check className="mt-0.5 size-3 shrink-0 text-ok" /> : <TriangleAlert className="mt-0.5 size-3 shrink-0 text-warn" />}
                     <span className={cn("flex-1", !s.supported && "text-warn")}>{s.text}</span>

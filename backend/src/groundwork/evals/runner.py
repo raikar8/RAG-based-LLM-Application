@@ -320,20 +320,38 @@ async def run_e2e(configs: list[str], dataset: str = "golden_v1", limit: int | N
     if resume:
         exp = json.loads((RUNS_DIR / f"{resume}.json").read_text(encoding="utf-8"))
         exp.setdefault("resumed_at", []).append(datetime.now(UTC).isoformat())
+    await preflight()
+    from groundwork.evals.memguard import wait_for_memory
+
     for name in configs:
-        if len(exp["items"].get(name, [])) == len(items):
+        done = exp["items"].get(name, [])
+        if len(done) == len(items) and sum(r.get("outcome") == "error" for r in done) < 0.1 * len(items):
             log.info("eval.e2e.skip_complete", config=name)
             continue
+        partial = exp.get("partial", {}).get(name, [])  # rows saved before a stop, reused on resume
         pname, overrides = E2E_CONFIGS[name]
         cfg = preset(pname, **overrides)
         ctx = await build_context(nb, None, cfg)
-        rows = []
-        log.info("eval.e2e.config", config=name)
+        rows = [r for r in partial if r.get("outcome") != "error"]
+        have = {r["id"] for r in rows}
+        streak = 0
+        log.info("eval.e2e.config", config=name, resumed_rows=len(rows))
         for n, it in enumerate(items, 1):
+            if it.id in have:
+                continue
+            await wait_for_memory(f"{name}:{it.id}")
+            if n % 5 == 0:  # checkpoint mid-config so a stop loses at most a few answers
+                exp.setdefault("partial", {})[name] = rows
+                save(exp)
             try:
                 res = await run_harness(it.question, ctx, record_metrics=False)
+                streak = 0
             except Exception as e:  # an exception is a result too: count it, keep going
                 rows.append({"id": it.id, "category": it.category, "error": str(e)[:300], "outcome": "error"})
+                streak += 1
+                log.warning("eval.e2e.item_error", config=name, id=it.id, error=str(e)[:200])
+                if streak >= 3:  # an outage, not a property of the system: stop rather than record it
+                    raise RuntimeError(f"3 consecutive errors in {name}; last: {e}") from e
                 continue
             abst = is_abstention(res.answer, res.outcome)
             row: dict[str, Any] = {
@@ -379,8 +397,11 @@ async def run_e2e(configs: list[str], dataset: str = "golden_v1", limit: int | N
             rows.append(row)
             log.info("eval.e2e.item", config=name, n=n, of=len(items), id=it.id, outcome=res.outcome,
                      correct=row.get("correct"), ms=res.latency_ms)
+        order = {it.id: i for i, it in enumerate(items)}
+        rows.sort(key=lambda r: order.get(r["id"], 0))
         exp["configs"][name] = summarize_e2e(name, pname, overrides, cfg, rows)
         exp["items"][name] = rows
+        exp.get("partial", {}).pop(name, None)
         save(exp)
     exp["comparisons"] = compare(exp, ["correct", "keyfact_correct", "grounding_min", "latency_ms"],
                                  binary_key="correct")
@@ -431,9 +452,27 @@ def main_retrieval(configs: str | None, limit: int | None, dataset: str = "golde
     print(asyncio.run(run_retrieval(names, dataset=dataset, limit=limit)))
 
 
+async def preflight() -> None:
+    """Fail fast if the model server is down, instead of scoring an outage as wrong answers."""
+    import httpx
+
+    s = get_settings()
+    async with httpx.AsyncClient(timeout=20) as c:
+        for url in {s.llm_base_url, s.embed_base_url, s.judge_base_url}:
+            try:
+                (await c.get(f"{url.rstrip('/')}/models")).raise_for_status()
+            except Exception as e:
+                raise SystemExit(f"preflight: {url} is not reachable ({e}). Is Ollama running?") from e
+
+
 async def judge_pass(run_id: str) -> Path:
     """Second pass: LLM-judge every saved answer that has no verdict, then recompute all summaries."""
     exp = json.loads((RUNS_DIR / f"{run_id}.json").read_text(encoding="utf-8"))
+    await preflight()
+    if exp["kind"] in ("journeys", "lifecycle"):
+        from groundwork.evals.journeys import judge_run
+
+        return save(await judge_run(exp))
     items = {i.id: i for i in load(exp["dataset"])}
     for name, rows in exp["items"].items():
         todo = [r for r in rows if r.get("answerable") and "judge_correct" not in r]
@@ -457,9 +496,10 @@ async def judge_pass(run_id: str) -> Path:
     return path
 
 
-def main_e2e(configs: str | None, limit: int | None, use_judge: bool, resume: str | None = None) -> None:
+def main_e2e(configs: str | None, limit: int | None, use_judge: bool, resume: str | None = None,
+             dataset: str = "golden_v1") -> None:
     names = configs.split(",") if configs else ["closed_book", "naive", "retrieval", "full", "full+identify"]
-    print(asyncio.run(run_e2e(names, limit=limit, use_judge=use_judge, resume=resume)))
+    print(asyncio.run(run_e2e(names, dataset=dataset, limit=limit, use_judge=use_judge, resume=resume)))
 
 
 def main_judge(run_id: str) -> None:

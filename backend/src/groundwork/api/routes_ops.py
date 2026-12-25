@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,6 @@ from groundwork.retrieval.store import get_store
 router = APIRouter(prefix="/api", tags=["ops"])
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 EVAL_RUNS = BACKEND_ROOT / "evals" / "results" / "runs"
-DRIFT_DIR = BACKEND_ROOT / "monitoring" / "reports"
 
 
 async def _probe(name: str, fn) -> dict:
@@ -40,6 +40,14 @@ async def _models_endpoint(base_url: str, want: str) -> str:
         if want not in ids:
             raise RuntimeError(f"server is up but model '{want}' is not available")
         return want
+
+
+@router.get("/drift")
+async def drift_latest():
+    """Latest drift summary written by `groundwork drift` (null until the job has run once)."""
+    from groundwork.drift import latest
+
+    return latest()
 
 
 @router.get("/health")
@@ -117,10 +125,9 @@ async def monitoring_summary(notebook_id: str | None = None, hours: int = 24 * 7
     ttft = [r.ttft_ms for r in rows if r.ttft_ms]
     grounding = [r.grounding_score for r in rows if r.grounding_score is not None]
     top = [r.top_rerank_score for r in rows if r.top_rerank_score is not None]
-    drift = None
-    latest = DRIFT_DIR / "latest.json"
-    if latest.exists():
-        drift = json.loads(latest.read_text(encoding="utf-8"))
+    from groundwork.drift import latest as latest_drift
+
+    drift = latest_drift()  # written by `groundwork drift` to data_dir/drift
     n = len(rows)
     return {
         "window_hours": hours,
@@ -165,7 +172,18 @@ async def eval_run(run_id: str):
     p = EVAL_RUNS / f"{Path(run_id).name}.json"
     if not p.exists():
         raise HTTPException(404, "run not found")
-    return json.loads(p.read_text(encoding="utf-8"))
+    return _finite(json.loads(p.read_text(encoding="utf-8")))
+
+
+def _finite(x):
+    """Run files may hold NaN (e.g. a mean over zero items); JSON has no NaN, so send null instead."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_finite(v) for v in x]
+    return x
 
 
 @router.get("/graphrag")

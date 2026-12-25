@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft, MessageSquare, PanelRightClose, PanelRightOpen, Plus, RefreshCw, Sparkles, Trash2, Workflow,
 } from "lucide-react";
-import { api, Citation, Conversation, Notebook, Source, StepEvent, streamSSE } from "@/lib/api";
+import { api, Citation, Conversation, errMsg, Notebook, Source, StepEvent, streamSSE } from "@/lib/api";
 import { isProcessing, NODE_SHORT } from "@/lib/harness";
 import { Button, Card, cn, Spinner } from "@/components/ui";
 import { SourcesPanel } from "@/components/sources/SourcesPanel";
@@ -19,6 +19,7 @@ import type { Overrides } from "@/components/harness/HarnessSettings";
 export function NotebookWorkspace() {
   const { id } = useParams<{ id: string }>();
   const [nb, setNb] = useState<Notebook | null>(null);
+  const [loadErr, setLoadErr] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const known = useRef<Set<string>>(new Set());
@@ -56,13 +57,14 @@ export function NotebookWorkspace() {
     });
   }, [id]);
 
-  useEffect(() => { loadSources(); }, [loadSources]);
+  const load = useCallback(() => { loadSources().then(() => setLoadErr("")).catch((e) => setLoadErr(errMsg(e))); }, [loadSources]);
+  useEffect(() => { load(); }, [load]);
   const processing = sources.some(isProcessing);
   useEffect(() => {
     if (!processing) return;
-    const t = setInterval(loadSources, 2000);
+    const t = setInterval(load, 2000);
     return () => clearInterval(t);
-  }, [processing, loadSources]);
+  }, [processing, load]);
 
   const readyKey = sources.filter((s) => s.searchable).map((s) => `${s.id}:${s.active_version}`).join("|");
   useEffect(() => {
@@ -98,7 +100,8 @@ export function NotebookWorkspace() {
     setItems((x) => [...x, { kind: "user", id: `${tempId}-u`, text: question },
       { kind: "assistant", id: tempId, live: { text: "", streaming: true } }]);
     setBusy(true); setLiveSteps([]); setRunning(null); setInspectId(tempId); setShowInspector(true);
-    const patch = (fn: (l: NonNullable<Extract<ChatItem, { kind: "assistant" }>["live"]>) => any) =>
+    type Live = NonNullable<Extract<ChatItem, { kind: "assistant" }>["live"]>;
+    const patch = (fn: (l: Live) => Partial<Live>) =>
       setItems((x) => x.map((it) => it.id === tempId && it.kind === "assistant" && it.live ? { ...it, live: { ...it.live, ...fn(it.live) } } : it));
     abort.current = new AbortController();
     const allSelected = sources.filter((s) => s.searchable).every((s) => selected.has(s.id));
@@ -115,8 +118,8 @@ export function NotebookWorkspace() {
         onFinal: (r) => { patch(() => ({ text: r.answer, result: r, streaming: false })); },
         onError: (m) => patch(() => ({ error: m, streaming: false })),
       }, abort.current.signal);
-    } catch (e: any) {
-      if (e?.name !== "AbortError") patch(() => ({ error: e.message, streaming: false }));
+    } catch (e) {
+      if ((e as { name?: string } | null)?.name !== "AbortError") patch(() => ({ error: errMsg(e), streaming: false }));
       else patch(() => ({ streaming: false, error: "Stopped." }));
     } finally {
       setBusy(false); setRunning(null);
@@ -145,7 +148,17 @@ export function NotebookWorkspace() {
     catch { setOverview((o) => ({ ...o, loading: false })); }
   };
 
-  if (!nb) return <div className="grid h-full place-items-center"><Spinner className="size-6" /></div>;
+  if (!nb) return (
+    <div className="grid h-full place-items-center">
+      {loadErr ? (
+        <div className="max-w-md text-center">
+          <p className="text-[14px] font-medium">Could not load this notebook</p>
+          <p className="mt-1 text-[12.5px] text-muted">{loadErr}. Is the API running?</p>
+          <Button className="mt-3" size="sm" onClick={() => { setLoadErr(""); load(); }}>Retry</Button>
+        </div>
+      ) : <Spinner className="size-6" />}
+    </div>
+  );
 
   return (
     <div className={cn("grid h-[calc(100vh-53px)] grid-cols-1", showInspector ? "lg:grid-cols-[280px_1fr_360px] 2xl:grid-cols-[320px_1fr_440px]" : "lg:grid-cols-[280px_1fr] 2xl:grid-cols-[320px_1fr]")}>

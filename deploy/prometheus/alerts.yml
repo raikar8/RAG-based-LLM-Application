@@ -1,0 +1,48 @@
+# Alert rules: each one is a "sensor" in harness terms, watching a property we measured offline.
+groups:
+  - name: groundwork
+    rules:
+      - alert: HighAbstentionRate
+        # Sudden rise in "I can't answer that from these sources": retrieval broke, or users ask new things.
+        expr: |
+          sum(rate(rag_requests_total{outcome=~"abstained|unsupported"}[15m]))
+            / clamp_min(sum(rate(rag_requests_total[15m])), 1e-9) > 0.4
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 40% of questions abstained over 15 minutes"
+
+      - alert: LowGrounding
+        # Median per-sentence groundedness (HHEM) dropping means answers drift away from their evidence.
+        expr: histogram_quantile(0.5, sum by (le) (rate(rag_grounding_score_bucket[30m]))) < 0.5
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Median grounding score below 0.5 for 30 minutes"
+
+      - alert: SlowAnswers
+        expr: histogram_quantile(0.95, sum by (le) (rate(rag_request_seconds_bucket[10m]))) > 120
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 end-to-end latency above 120 s"
+
+      - alert: IngestionBacklog
+        expr: max(ingest_queue_depth) > 10
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 10 sources waiting for 30 minutes: add workers"
+
+      - alert: IngestionFailures
+        expr: increase(ingest_jobs_total{status="failed"}[1h]) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 2 ingestion jobs failed in the last hour"
+
+      - alert: QueryDrift
+        # Written by the drift job (groundwork drift): share of drifted signals between reference and recent queries.
+        expr: max(rag_drift_score{signal="share_drifted"}) > 0.5
+        labels: { severity: info }
+        annotations:
+          summary: "Recent questions differ from the reference window: re-check the golden set"

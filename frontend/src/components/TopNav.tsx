@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, BookOpen, FlaskConical, GraduationCap, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "./ui";
 import { api } from "@/lib/api";
 
@@ -14,12 +14,17 @@ const LINKS = [
   { href: "/monitoring", label: "Monitoring", icon: Activity, match: (p: string) => p.startsWith("/monitoring") },
 ];
 
+// The theme lives on <html class="dark"> (set before hydration by the layout script); components
+// subscribe to it instead of copying it into state.
+const themeListeners = new Set<() => void>();
+const subscribeTheme = (cb: () => void) => { themeListeners.add(cb); return () => { themeListeners.delete(cb); }; };
+const isDark = () => document.documentElement.classList.contains("dark");
+
 export function TopNav() {
   const path = usePathname();
-  const [dark, setDark] = useState(false);
+  const dark = useSyncExternalStore(subscribeTheme, isDark, () => false);
   const [health, setHealth] = useState<"ok" | "degraded" | "down" | "unknown">("unknown");
 
-  useEffect(() => { setDark(document.documentElement.classList.contains("dark")); }, []);
   useEffect(() => {
     let alive = true;
     const check = () => api.health()
@@ -32,9 +37,9 @@ export function TopNav() {
 
   const toggle = () => {
     const next = !dark;
-    setDark(next);
     document.documentElement.classList.toggle("dark", next);
     localStorage.setItem("gw-theme", next ? "dark" : "light");
+    themeListeners.forEach((notify) => notify());
   };
 
   return (

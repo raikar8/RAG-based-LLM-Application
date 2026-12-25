@@ -60,6 +60,9 @@ class Client:
 
     async def ask(self, convo: str, question: str, source_ids: list[str] | None = None) -> dict[str, Any]:
         """POST the question and read the SSE stream like the browser does."""
+        from groundwork.evals.memguard import wait_for_memory
+
+        await wait_for_memory(f"ask:{question[:30]}")
         t0 = time.perf_counter()
         ttft = None
         final: dict[str, Any] | None = None
@@ -108,9 +111,9 @@ async def grade(question: str, expect: dict, res: dict) -> dict[str, Any]:
         row["keyfact_correct"] = (not abst) and keyfact_correct(ans, groups)
         row["correct"] = row["keyfact_correct"]
         if gold and not abst:
-            row["judge_correct"], row["judge_reason"] = await judge(question, gold.answer, ans)
-            if row["judge_correct"] is not None:
-                row["correct"] = row["judge_correct"]
+            # Judged later by ``judge_run`` (separate pass), so the judge model is never loaded next to
+            # the generator the API is using: on a small machine that combination runs out of memory.
+            row["needs_judge"] = {"question": question, "base": gold.id, "answer": ans}
     g = res.get("grounding") or {}
     row["grounding_min"] = g.get("score_min")
     return row
@@ -227,6 +230,56 @@ def _pair_with_golden(rows: list[dict]) -> dict[str, Any] | None:
             return {"golden_run": d["run_id"], "n": len(pairs), "canonical": M.summarize_rate(a),
                     "user": M.summarize_rate(b), "diff": diff, "mcnemar": M.mcnemar_exact(a, b)}
     return None
+
+
+def summarize_parts(exp: dict) -> None:
+    """(Re)compute every part's summary from its rows; used after the judge pass changes verdicts."""
+    parts = exp.get("parts", {})
+    if "phrasing" in parts:
+        rows = parts["phrasing"]["rows"]
+        parts["phrasing"].update(_summ(rows), by_style=_by(rows, "style"), paired=_pair_with_golden(rows))
+    if "conversations" in parts:
+        rows = parts["conversations"]["rows"]
+        convs: dict[str, bool] = {}
+        for r in rows:
+            convs[r["conversation"]] = convs.get(r["conversation"], True) and bool(r["correct"])
+        parts["conversations"].update(
+            _summ(rows), first_turn=_summ([r for r in rows if not r["follow_up"]]),
+            follow_ups=_summ([r for r in rows if r["follow_up"]]),
+            conversations_fully_correct=sum(convs.values()), conversations=len(convs))
+    if "scoping" in parts:
+        rows = parts["scoping"]["rows"]
+        parts["scoping"].update(_summ(rows), scope_respected=M.summarize_rate([r["scope_respected"] for r in rows]))
+
+
+def _walk_rows(node: Any):
+    if isinstance(node, dict):
+        if "needs_judge" in node:
+            yield node
+        for v in node.values():
+            yield from _walk_rows(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk_rows(v)
+
+
+async def judge_run(exp: dict) -> dict:
+    """Second pass for journeys and lifecycle runs: judge every row waiting for a verdict."""
+    rows = list(_walk_rows(exp))
+    log.info("journeys.judge", todo=len(rows))
+    for r in rows:
+        nj = r.pop("needs_judge")
+        r["judge_correct"], r["judge_reason"] = await judge(nj["question"], GOLD[nj["base"]].answer, nj["answer"])
+        if r["judge_correct"] is not None:
+            r["correct"] = r["judge_correct"]
+    exp["judged_at"] = datetime.now(UTC).isoformat()
+    if exp["kind"] == "journeys":
+        summarize_parts(exp)
+    else:
+        from groundwork.evals.lifecycle import summarize
+
+        summarize(exp)
+    return exp
 
 
 def validate(spec: dict) -> list[str]:

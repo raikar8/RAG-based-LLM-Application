@@ -65,6 +65,11 @@ def main() -> None:
 
     t = step("Docling layout + table-structure models")
     out = s.data_dir / "models" / "docling"
+    if out.exists() and any(out.iterdir()):
+        # Already provisioned (downloaded earlier, or copied in by `groundwork migrate`).
+        print(f"    already present -> {out}")
+        print("\nAll models downloaded.")
+        return
     download_models(
         output_dir=out,
         progress=False,

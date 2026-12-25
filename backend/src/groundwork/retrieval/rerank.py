@@ -14,11 +14,15 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from functools import lru_cache
 
 import httpx
 
 from groundwork.config import get_settings
+from groundwork.logging import get_logger
+
+log = get_logger(__name__)
 
 
 def _sigmoid(x: float) -> float:
@@ -34,7 +38,14 @@ class Reranker:
         if self.backend == "fastembed":
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-            self._ce = TextCrossEncoder(self.model_id)
+            try:
+                self._ce = TextCrossEncoder(self.model_id)
+            except Exception as e:
+                # Seen once in Docker: a transient read error on the model file in a bind-mounted cache
+                # (INVALID_PROTOBUF) that did not reproduce. Retry once instead of failing a user's question.
+                log.warning("reranker.load_retry", model=self.model_id, error=str(e)[:200])
+                time.sleep(1.0)
+                self._ce = TextCrossEncoder(self.model_id)
 
     async def score(self, query: str, docs: list[str]) -> list[float]:
         if not docs:
@@ -56,6 +67,12 @@ class Reranker:
         return [_sigmoid(float(x)) for x in raw]
 
 
-@lru_cache(maxsize=4)
 def get_reranker(model: str | None = None) -> Reranker:
+    # Resolve the default first, so get_reranker() (startup warmup) and get_reranker("<default id>")
+    # (a request) share one cached instance instead of loading the model twice.
+    return _reranker(model or get_settings().rerank_model)
+
+
+@lru_cache(maxsize=4)
+def _reranker(model: str) -> Reranker:
     return Reranker(model=model)

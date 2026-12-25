@@ -61,7 +61,7 @@ function Comparisons({ exp, metrics }: { exp: Exp; metrics: string[] }) {
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-[11.5px] text-faint">Baseline: <span className="font-mono">{rows[0]?.baseline}</span>. "Significant" means the 95% CI of the paired difference excludes zero; with ~50 questions only large effects reach it, so "not significant" means "not shown", not "no effect".</p>
+      <p className="mt-2 text-[11.5px] text-faint">Baseline: <span className="font-mono">{rows[0]?.baseline}</span>. “Significant” means the 95% CI of the paired difference excludes zero; with ~50 questions only large effects reach it, so “not significant” means “not shown”, not “no effect”.</p>
     </div>
   );
 }

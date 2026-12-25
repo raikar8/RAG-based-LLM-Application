@@ -42,13 +42,26 @@ async def _warmup() -> None:
     log.info("warmup.done", seconds=round(time.perf_counter() - t0, 1))
 
 
+async def _export_drift(stop: asyncio.Event) -> None:
+    """The drift job runs as a separate process; publish its latest result as Prometheus gauges."""
+    from groundwork.drift import export_gauges
+
+    while not stop.is_set():
+        try:
+            export_gauges()
+        except Exception as e:
+            log.warning("drift.export_failed", error=str(e))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=60)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
     configure_logging(s.log_level, s.log_json)
     await init_db()
     stop = asyncio.Event()
-    tasks = [asyncio.create_task(_warmup())]
+    tasks = [asyncio.create_task(_warmup()), asyncio.create_task(_export_drift(stop))]
     if s.worker_embedded:
         tasks.append(asyncio.create_task(run_worker(stop, embedded=True)))
     log.info("app.started", env=s.env, llm=s.llm_model, embedded_worker=s.worker_embedded)

@@ -8,15 +8,19 @@ import { Badge, Modal, Segmented, Spinner } from "./ui";
 export type ViewerTarget = { source: Pick<Source, "id" | "title" | "kind">; page?: number | null; citation?: Citation | null };
 
 export function SourceViewer({ target, onClose }: { target: ViewerTarget | null; onClose: () => void }) {
-  const [tab, setTab] = useState<"pdf" | "chunks">("pdf");
-  const [chunks, setChunks] = useState<Awaited<ReturnType<typeof api.sourceChunks>> | null>(null);
+  type Chunks = Awaited<ReturnType<typeof api.sourceChunks>>;
+  // State is keyed by source id, so opening another source never shows the previous one's tab or chunks.
+  const sid = target?.source.id;
+  const [tabState, setTabState] = useState<{ id: string; tab: "pdf" | "chunks" } | null>(null);
+  const [chunkState, setChunkState] = useState<{ id: string; chunks: Chunks } | null>(null);
+  const tab = tabState && tabState.id === sid ? tabState.tab : target?.source.kind === "pdf" ? "pdf" : "chunks";
+  const setTab = (t: "pdf" | "chunks") => { if (sid) setTabState({ id: sid, tab: t }); };
+  const chunks = chunkState && chunkState.id === sid ? chunkState.chunks : null;
 
   useEffect(() => {
-    setChunks(null);
-    if (!target) return;
-    setTab(target.source.kind === "pdf" ? "pdf" : "chunks");
-    api.sourceChunks(target.source.id).then(setChunks).catch(() => setChunks([]));
-  }, [target]);
+    if (!sid) return;
+    api.sourceChunks(sid).then((c) => setChunkState({ id: sid, chunks: c })).catch(() => setChunkState({ id: sid, chunks: [] }));
+  }, [sid]);
 
   useEffect(() => {
     if (tab === "chunks" && target?.citation && chunks) {

@@ -7,14 +7,14 @@ import asyncio
 import re
 from pathlib import Path
 
-from groundwork.config import REPO_ROOT, get_settings
+from groundwork.config import get_settings
 from groundwork.logging import configure_logging
 
 
 def _parse_manifest() -> tuple[dict, list[dict]]:
     import yaml
 
-    data = yaml.safe_load((REPO_ROOT / "data" / "corpus.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((get_settings().corpus_dir / "corpus.yaml").read_text(encoding="utf-8"))
     return data["notebook"], data["sources"]
 
 
@@ -26,6 +26,7 @@ async def _seed(include_all: bool, process: bool) -> None:
 
     await init_db()
     nb_meta, sources = _parse_manifest()
+    corpus = get_settings().corpus_dir
     async with session() as db:
         nb = (await db.execute(select(Notebook).where(Notebook.name == nb_meta["name"]))).scalars().first()
         if nb is None:
@@ -37,7 +38,7 @@ async def _seed(include_all: bool, process: bool) -> None:
     for s in sources:
         if not include_all and not s.get("seed", False):
             continue
-        pdf = REPO_ROOT / "data" / "raw" / f"{s['arxiv_id']}.pdf"
+        pdf = corpus / "raw" / f"{s['arxiv_id']}.pdf"
         if not pdf.exists():
             print(f"  missing {pdf.name}: run `python scripts/download_corpus.py` first")
             continue
@@ -121,6 +122,13 @@ def main() -> None:
     p.add_argument("--title")
     p.add_argument("--process", action="store_true")
     sub.add_parser("process", help="drain the ingestion queue and exit")
+    p = sub.add_parser("drift", help="Evidently drift report: recent questions vs a reference window")
+    p.add_argument("--current-days", type=int, default=7)
+    p.add_argument("--reference-days", type=int, default=30)
+    p.add_argument("--min-rows", type=int, default=30)
+    p = sub.add_parser("migrate", help="copy a dev install (SQLite + embedded Qdrant + files) into the server stack")
+    p.add_argument("--from", dest="src", required=True, help="the dev data folder, e.g. /import")
+    p.add_argument("--force", action="store_true", help="add to a target that already has notebooks")
     p = sub.add_parser("eval", help="offline evals over the golden set (stop the API first: embedded Qdrant)")
     p.add_argument("kind", choices=["validate", "retrieval", "e2e", "judge", "global", "journeys", "lifecycle",
                                     "report"])
@@ -129,7 +137,8 @@ def main() -> None:
     p.add_argument("--judge-inline", action="store_true",
                    help="judge while generating (needs RAM for both models; default: run `eval judge` after)")
     p.add_argument("--resume", help="e2e: continue this RUN_ID, skipping configs already complete")
-    p.add_argument("--dataset", default="golden_v1", help="question set (e.g. user_v1 for real-user phrasings)")
+    p.add_argument("--dataset", default="golden_v1",
+                    help="question set: golden_v1 (61), golden_small_v1 (24, frozen subset), user_v1")
     p = sub.add_parser("graph", help="GraphRAG index: extract entities/relations, build graph, summarise communities")
     p.add_argument("action", choices=["build"])
     p.add_argument("--limit", type=int, help="only extract N more chunks (smoke test)")
@@ -152,9 +161,28 @@ def main() -> None:
 
         async def _w():
             await init_db()
+            if s.worker_metrics_port:  # a standalone worker has no API, so it serves /metrics itself
+                from prometheus_client import start_http_server
+
+                start_http_server(s.worker_metrics_port)
             await run_worker(embedded=False)
 
         asyncio.run(_w())
+    elif args.cmd == "drift":
+        import json as _json
+
+        from groundwork.db import init_db
+        from groundwork.drift import run as drift
+
+        async def _d():
+            await init_db()
+            return await drift(args.current_days, args.reference_days, args.min_rows)
+
+        print(_json.dumps(asyncio.run(_d()), indent=1))
+    elif args.cmd == "migrate":
+        from groundwork.migrate import run as migrate
+
+        asyncio.run(migrate(args.src, args.force))
     elif args.cmd == "seed":
         asyncio.run(_seed(args.all, args.process))
     elif args.cmd == "add":
@@ -189,7 +217,7 @@ def main() -> None:
         elif args.kind == "judge":  # --configs RUN_ID
             runner.main_judge(args.configs)
         else:
-            runner.main_e2e(args.configs, args.limit, args.judge_inline, args.resume)
+            runner.main_e2e(args.configs, args.limit, args.judge_inline, args.resume, args.dataset)
     elif args.cmd == "graph":
         from groundwork import graphrag
 

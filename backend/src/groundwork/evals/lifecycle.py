@@ -122,24 +122,31 @@ async def run() -> Path:
         await cl.http.delete(f"/api/sources/{sid}")
         exp["phases"]["removed"] = {"new": await _ask_all(cl, new_abstain)}
 
-        b, a = exp["phases"]["before"]["regression"], exp["phases"]["after"]["regression"]
-        exp["summary"] = {
-            "before_new_declined": M.summarize_rate([r["correct"] for r in exp["phases"]["before"]["new"]]),
-            "after_new_correct": M.summarize_rate([r["correct"] for r in after_new]),
-            "after_new_cites_source": M.summarize_rate([r["cites_new_source"] for r in after_new]),
-            "removed_new_declined": M.summarize_rate([r["correct"] for r in exp["phases"]["removed"]["new"]]),
-            "regression_before": M.summarize_rate([r["correct"] for r in b]),
-            "regression_after": M.summarize_rate([r["correct"] for r in a]),
-            "regression_mcnemar": M.mcnemar_exact([r["correct"] for r in b], [r["correct"] for r in a]),
-            "answered_while_ingesting": sum(not is_abstention(r["answer"], r.get("outcome", "")) and not r["error"]
-                                            for r in during),
-            "seconds_to_searchable": ready.get("seconds_to_ready"),
-            "index_version_changed": {r["index_version"] for r in b} != {r["index_version"] for r in a},
-        }
+        summarize(exp)
         exp["n"] = len(NEW_QUESTIONS) * 3 + REGRESSION * 2 + len(during)
         return save(exp)
     finally:
         await cl.close()
+
+
+def summarize(exp: dict) -> None:
+    """Compute the lifecycle summary from the phase rows (rerun after the judge pass)."""
+    ph = exp["phases"]
+    b, a = ph["before"]["regression"], ph["after"]["regression"]
+    during = ph["during"]["answers_while_ingesting"]
+    exp["summary"] = {
+        "before_new_declined": M.summarize_rate([r["correct"] for r in ph["before"]["new"]]),
+        "after_new_correct": M.summarize_rate([r["correct"] for r in ph["after"]["new"]]),
+        "after_new_cites_source": M.summarize_rate([r["cites_new_source"] for r in ph["after"]["new"]]),
+        "removed_new_declined": M.summarize_rate([r["correct"] for r in ph["removed"]["new"]]),
+        "regression_before": M.summarize_rate([r["correct"] for r in b]),
+        "regression_after": M.summarize_rate([r["correct"] for r in a]),
+        "regression_mcnemar": M.mcnemar_exact([r["correct"] for r in b], [r["correct"] for r in a]),
+        "answered_while_ingesting": sum(not is_abstention(r["answer"], r.get("outcome", "")) and not r["error"]
+                                        for r in during),
+        "seconds_to_searchable": ph["during"]["ingest"].get("seconds_to_ready"),
+        "index_version_changed": {r["index_version"] for r in b} != {r["index_version"] for r in a},
+    }
 
 
 def main() -> None:

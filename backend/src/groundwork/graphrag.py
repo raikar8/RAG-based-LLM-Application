@@ -119,7 +119,10 @@ async def extract_all(notebook_id: str, limit: int | None = None) -> dict[str, A
     llm = chat_model(temperature=0, max_tokens=500, streaming=False)
     t0, failed = time.perf_counter(), 0
     with path.open("a", encoding="utf-8") as f:
+        from groundwork.evals.memguard import wait_for_memory
+
         for i, c in enumerate(chunks, 1):
+            await wait_for_memory(f"graph-extract:{i}")
             t1 = time.perf_counter()
             out = await structured(llm, [SystemMessage(EXTRACT_SYSTEM), HumanMessage(c["text"][:3000])], _Extraction)
             if out is None:

@@ -5,7 +5,7 @@ import {
   CircleCheck, CircleX, FileText, Hash, Link2, Lock, MessageSquare, Plus, RefreshCw, RotateCw, ShieldAlert,
   Trash2, Type, Upload,
 } from "lucide-react";
-import { api, Source } from "@/lib/api";
+import { api, errMsg, Source } from "@/lib/api";
 import { isProcessing, STAGE_LABEL } from "@/lib/harness";
 import { Badge, Button, cn, fmtMs, Modal, Progress, Segmented, Spinner } from "@/components/ui";
 
@@ -126,7 +126,7 @@ function AddSourceModal({ open, onClose, notebookId, onAdded }: { open: boolean;
       if (tab === "text") { const r = await api.addText(notebookId, title.trim(), text); if (r.message) notes.push(r.message); }
       onAdded();
       if (notes.length) setMsg({ tone: "neutral", text: notes.join(" ") }); else close();
-    } catch (e: any) { setMsg({ tone: "danger", text: e.message }); } finally { setBusy(false); }
+    } catch (e) { setMsg({ tone: "danger", text: errMsg(e) }); } finally { setBusy(false); }
   };
 
   const valid = tab === "file" ? files.length > 0 : tab === "arxiv" ? /^\d{4}\.\d{4,5}(v\d+)?$/.test(arxiv.trim()) : title.trim() && text.trim().length >= 20;

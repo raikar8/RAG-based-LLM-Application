@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Play, RotateCcw, Search, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
-import { api, CandidateBrief, RunResult, StepEvent, streamSSE } from "@/lib/api";
+import { api, CandidateBrief, errMsg, Json, RunResult, StepEvent, streamSSE } from "@/lib/api";
 import { LAYER, NODE_SHORT, OUTCOME } from "@/lib/harness";
 import type { Widget } from "@/lib/lessons";
 import { Badge, Button, Card, cn, fmtMs, Segmented, Spinner } from "@/components/ui";
@@ -80,16 +80,16 @@ function HarnessMap() {
 
 // ------------------------------------------------------------------ 2. chunking
 function ChunkingWidget({ nb }: { nb: LabNb }) {
-  const [sid, setSid] = useState<string>("");
+  const [sidChoice, setSid] = useState<string>("");
+  const sid = sidChoice || nb.ready[0]?.id || "";  // default to the first ready source
   const [size, setSize] = useState(200);
   const [overlap, setOverlap] = useState(0);
   const [data, setData] = useState<Awaited<ReturnType<typeof api.labChunking>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { if (!sid && nb.ready[0]) setSid(nb.ready[0].id); }, [nb.ready, sid]);
   const run = async () => {
     setBusy(true); setErr(null);
-    try { setData(await api.labChunking(sid, size, overlap)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    try { setData(await api.labChunking(sid, size, overlap)); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <NeedsNotebook nb={nb}>
@@ -120,7 +120,7 @@ function ChunkingWidget({ nb }: { nb: LabNb }) {
                 ))}
               </div>
               <div className="h-80 space-y-1.5 overflow-y-auto pr-1">
-                {d.chunks.slice(0, 60).map((c: any) => (
+                {d.chunks.slice(0, 60).map((c: Json) => (
                   <div key={c.index} className="rounded-lg border border-line p-2 text-[11.5px] leading-snug">
                     <div className="mb-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted">
                       <span className="font-mono">#{c.index}</span><span>{c.tokens} tok</span>
@@ -154,7 +154,7 @@ function RetrievalWidget({ nb, focus }: { nb: LabNb; focus: "dense" | "rrf" | "r
     if (!nb.id) return;
     setBusy(true); setErr(null);
     try { setData(await api.labRetrieval(nb.id, { query, rrf_k: k, candidates: 20, rerank_model: model })); }
-    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   const reranked = useMemo<CandidateBrief[]>(() => data ? data.reranked.slice(0, 8).map((c, i) => ({
     ...c, rank_before: data.fused.findIndex((f) => f.id === c.id) + 1, rank_after: i + 1,
@@ -325,7 +325,7 @@ function CompareWidget({ nb, initial = ["naive", "full"], examples, defaultQ }: 
         onFinal: (res) => up(() => ({ result: res, text: res.answer })),
         onError: (m) => up(() => ({ error: m })),
       });
-    } catch (e: any) { up(() => ({ error: e.message })); }
+    } catch (e) { up(() => ({ error: errMsg(e) })); }
     up(() => ({ running: false, current: undefined }));
   };
   // Sequential on purpose: on a CPU-only laptop, two concurrent generations would distort both latencies.
@@ -388,7 +388,7 @@ function GroundingWidget() {
   const [res, setRes] = useState<Awaited<ReturnType<typeof api.labGrounding>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const run = async () => { setBusy(true); setErr(null); try { setRes(await api.labGrounding(ans, ev)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
+  const run = async () => { setBusy(true); setErr(null); try { setRes(await api.labGrounding(ans, ev)); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   return (
     <div className="space-y-3">
       <div className="grid gap-3 md:grid-cols-2">
@@ -434,7 +434,7 @@ function GuardWidget() {
   const [res, setRes] = useState<Awaited<ReturnType<typeof api.labGuard>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const run = async () => { setBusy(true); setErr(null); try { setRes(await api.labGuard(text)); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
+  const run = async () => { setBusy(true); setErr(null); try { setRes(await api.labGuard(text)); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
@@ -556,7 +556,7 @@ function MetricsWidget() {
             <div className="mt-1 font-mono text-[11px] text-faint">{calc}</div>
           </Card>
         ))}
-        <div className="text-[12px] text-muted sm:col-span-2">Move the only highly-relevant passage from rank 4 to rank 1 and watch nDCG and MRR change while Hit@5 stays the same: that's why you track more than one metric.</div>
+        <div className="text-[12px] text-muted sm:col-span-2">Move the only highly-relevant passage from rank 4 to rank 1 and watch nDCG and MRR change while Hit@5 stays the same: that’s why you track more than one metric.</div>
       </div>
     </div>
   );
@@ -564,7 +564,7 @@ function MetricsWidget() {
 
 // ------------------------------------------------------------------ 12. monitoring
 function MonitoringWidget() {
-  const [m, setM] = useState<any>(null);
+  const [m, setM] = useState<Json>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.monitoring().then(setM).catch((e) => setErr(e.message)); }, []);
   if (err) return <div className="text-sm text-danger">{err}</div>;
@@ -647,14 +647,19 @@ function SamplingWidget() {
     let rows = TOY.map(([tok], i) => ({ tok, p: e[i] / sum, kept: true }));
     rows.sort((a, b) => b.p - a.p);
     rows = rows.map((r, i) => ({ ...r, kept: i < topK }));
-    let cum = 0;
-    rows = rows.map((r) => { const keep = r.kept && cum < topP; if (r.kept) cum += r.p; return { ...r, kept: keep }; });
+    const nucleus: typeof rows = [];
+    for (let i = 0, cum = 0; i < rows.length; i++) {  // top-p: keep tokens until cumulative p reaches topP
+      const r = rows[i];
+      nucleus.push({ ...r, kept: r.kept && cum < topP });
+      if (r.kept) cum += r.p;
+    }
+    rows = nucleus;
     const keptSum = rows.filter((r) => r.kept).reduce((a, r) => a + r.p, 0) || 1;
     return rows.map((r) => ({ ...r, final: r.kept ? r.p / keptSum : 0 }));
   }, [temp, topK, topP]);
   const sample = (n: number) => {
     const out: string[] = [];
-    for (let k = 0; k < n; k++) { let r = Math.random(), acc = 0; for (const row of probs) { acc += row.final; if (r <= acc) { out.push(row.tok); break; } } }
+    for (let k = 0; k < n; k++) { const r = Math.random(); let acc = 0; for (const row of probs) { acc += row.final; if (r <= acc) { out.push(row.tok); break; } } }
     setDraws(out);
   };
   const counts = draws.reduce<Record<string, number>>((a, t) => ({ ...a, [t]: (a[t] || 0) + 1 }), {});

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from typing import Any
 
@@ -26,7 +27,7 @@ from groundwork.guardrails.pii import redact
 from groundwork.harness.runner import build_context, run_harness
 from groundwork.logging import get_logger
 from groundwork.observability import tracing
-from groundwork.observability.metrics import RAG_FEEDBACK
+from groundwork.observability.metrics import RAG_FEEDBACK, RAG_REQUESTS
 
 router = APIRouter(prefix="/api", tags=["chat"])
 log = get_logger(__name__)
@@ -126,6 +127,20 @@ async def ask(conversation_id: str, body: AskIn, request: Request):
     async def sink(kind: str, data: dict[str, Any]) -> None:
         await queue.put((kind, data))
 
+    started = time.perf_counter()
+
+    async def log_failure(outcome: str) -> None:
+        """Failed and abandoned questions are logged too: otherwise monitoring only ever sees successes."""
+        RAG_REQUESTS.labels(outcome=outcome, route="none").inc()
+        try:
+            async with session() as db:
+                db.add(QueryLog(notebook_id=notebook_id, message_id=assistant_id,
+                                question=(await redact(body.question)).text, outcome=outcome,
+                                latency_ms=(time.perf_counter() - started) * 1000))
+                await db.commit()
+        except Exception:
+            log.exception("query_log.failed", outcome=outcome)
+
     async def work():
         await sink("meta", {"conversation_id": conversation_id, "user_message_id": user_id,
                             "assistant_message_id": assistant_id})
@@ -158,9 +173,13 @@ async def ask(conversation_id: str, body: AskIn, request: Request):
                 await db.commit()
             await sink("final", {**result.to_public(), "message_id": assistant_id, "index_version": iv})
         except asyncio.CancelledError:
+            # The client went away (closed the tab, pressed Stop). Shielded so the row is written even
+            # though this task is being cancelled.
+            await asyncio.shield(log_failure("cancelled"))
             raise
         except Exception as e:
             log.exception("ask.failed", conversation_id=conversation_id)
+            await log_failure("error")
             await sink("error", {"message": f"{type(e).__name__}: {e}"})
         finally:
             tracing.flush()

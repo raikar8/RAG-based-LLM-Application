@@ -28,6 +28,9 @@ dependencies = [
     "docling>=2.15",
     # Guardrails & groundedness (small local classifiers)
     "torch>=2.4",
+    # Pulled in by Docling; declared here so Linux installs it from the same CPU-only index as torch.
+    # Mixing a PyPI torchvision with a +cpu torch fails at import ("operator torchvision::nms does not exist").
+    "torchvision>=0.19",
     "transformers>=4.46",
     "presidio-analyzer>=2.2.355",
     "presidio-anonymizer>=2.2.355",
@@ -36,16 +39,22 @@ dependencies = [
     "prometheus-fastapi-instrumentator>=7.0",
     "langfuse>=3.0",
     "pyyaml>=6.0",
+    # GraphRAG: entity graph + Louvain communities (was only a transitive dependency before)
+    "networkx>=3.4",
     # spaCy NER model used by Presidio for PII detection
     "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]
+# Drift reports run next to the API (same image), so they are separate from the heavier eval tooling.
+drift = [
+    "evidently>=0.7",
+    "pandas>=2.2,<3",  # evidently 0.7.23 imports a pandas internal removed in pandas 3
+]
 evals = [
-    "ragas>=0.2",
     "mlflow>=3.0",
     "evidently>=0.6",
-    "pandas>=2.2",
+    "pandas>=2.2,<3",  # evidently 0.7.23 imports a pandas internal removed in pandas 3
     "numpy>=1.26",
     "scipy>=1.13",
 ]
@@ -72,6 +81,7 @@ packages = ["src/groundwork"]
 # On Windows/macOS the PyPI wheel is already CPU-only.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

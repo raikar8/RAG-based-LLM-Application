@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Network, Search } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, Json } from "@/lib/api";
 import { Badge, Button, Card, Segmented, Spinner } from "@/components/ui";
 import { E2EReport, GlobalReport, RetrievalReport } from "@/components/evals/Reports";
 
@@ -20,7 +20,7 @@ export function GraphWidget() {
     setBusy(true);
     api.graph(query).then((d) => { setData(d); setErr(""); }).catch(() => setErr(API_DOWN)).finally(() => setBusy(false));
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { api.graph().then((d) => { setData(d); setErr(""); }).catch(() => setErr(API_DOWN)); }, []);
   if (err) return <p className="text-[13px] text-muted">{err}</p>;
   if (!data) return <div className="grid h-40 place-items-center"><Spinner className="size-5" /></div>;
   if (!data.built) return <p className="text-[13px] text-muted">No graph index yet. Build it with <code className="font-mono">groundwork graph build</code> (one LLM call per chunk; a few hours on a CPU).</p>;
@@ -76,11 +76,13 @@ export function GraphWidget() {
 export function EvalResultsWidget() {
   const [runs, setRuns] = useState<any[] | null>(null);
   const [kind, setKind] = useState<"retrieval" | "e2e" | "global">("retrieval");
-  const [exp, setExp] = useState<any>(null);
+  const [loaded, setLoaded] = useState<{ id: string; exp: Json } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => { api.evalRuns().then(setRuns).catch(() => setErr(API_DOWN)); }, []);
   const pick = (runs ?? []).filter((r) => r.run_id.startsWith(kind)).sort((a, b) => (b.n ?? 0) - (a.n ?? 0) || (a.run_id < b.run_id ? 1 : -1))[0];
-  useEffect(() => { setExp(null); if (pick) api.evalRun(pick.run_id).then(setExp).catch(() => setErr(API_DOWN)); }, [pick?.run_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickId: string | undefined = pick?.run_id;
+  useEffect(() => { if (pickId) api.evalRun(pickId).then((e) => setLoaded({ id: pickId, exp: e })).catch(() => setErr(API_DOWN)); }, [pickId]);
+  const exp = loaded && loaded.id === pickId ? loaded.exp : null;
   if (err) return <p className="text-[13px] text-muted">{err}</p>;
   return (
     <div className="space-y-3">

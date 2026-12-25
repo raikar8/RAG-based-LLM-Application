@@ -943,6 +943,168 @@ Extraction is cached per chunk, so a new paper costs one LLM call per *new* chun
       { q: "A vendor shows GraphRAG winning 80% of head-to-heads. Convincing?", a: "Not yet. I'd ask whether each pair was judged in both orders, whether answer lengths and context budgets were matched, and who wrote the questions. Position bias alone moved one published win rate from 97% to 12%, and a debiased re-run turned LightRAG's 67% win into 39%." },
     ],
   },
+  {
+    slug: "experiment-log", n: 0, title: "Experiment log: everything we tried, measured", tagline: "Every experiment on this system, with setup, numbers and caveats",
+    layers: ["sensor", "tool", "model"], minutes: 20, widget: "eval-results", widgetTitle: "Live results from the latest eval runs",
+    body: `
+## How to read this log
+
+Each entry follows the same structure as a paper's experiments section: the **question**, the **setup** (data, configurations, metric), the **result** with a 95% confidence interval, what we **concluded**, and the **caveats**. Conventions:
+
+- **95% CI** comes from a percentile bootstrap over questions (2,000 resamples, fixed seed). A wide interval means "we are unsure", and with ~50 questions intervals are wide.
+- **Paired tests** compare two configurations on the *same* questions: a paired bootstrap on the score difference, and an exact McNemar test on pass/fail. "Not significant" means "not shown", not "no effect".
+- **No multiple-comparison correction** is applied to the reported p-values. With many comparisons per experiment, a p-value near 0.05 can be luck, so each experiment says which results survive a Bonferroni correction.
+- **Hardware:** a CPU-only laptop (15 GB RAM). Generator qwen3.5:4b (4.7B parameters, 4-bit), judge llama3.2 (3B, a different model family), embedder Qwen3-Embedding-0.6B, all served locally by Ollama. Latencies are this machine's, useful for *relative* cost only.
+
+## What we tested, planned, and skipped
+
+| Technique | Status | Why |
+|---|---|---|
+| BM25, dense, hybrid RRF (k=60 and k=10) | Tested (E4) | The retrieval core |
+| Cross-encoder rerank: jina-reranker-v1-turbo, bge-reranker-v2-m3 | Tested (E4) | Biggest expected lever |
+| HyDE, multi-query / RAG-Fusion | Tested (E4) | Popular query transformations |
+| Closed book, naive RAG, retrieval-only, full harness, prompt variant | Tested (E5) | What each harness layer adds |
+| Real-user phrasings, multi-turn chats, source scoping, load, add-a-source | Tested (E6, E7) | How people actually use the app |
+| GraphRAG local and global search; per-paper summaries (RAPTOR-like top level) | Tested (E8) | Multi-hop and whole-corpus questions |
+| Chunk-size sweep (256 / 384 / 512 / 1,024 tokens) | Planned | Needs one re-index per size (hours each on CPU) |
+| Contextual retrieval (LLM-written chunk context) | Planned | One LLM call per chunk, like graph extraction; the independent replication found a smaller gain than the vendor's |
+| Weighted score fusion instead of RRF | Planned | Bruch et al. found a tuned convex combination beat RRF on every dataset they tried |
+| Larger embedder (Qwen3-Embedding-4B), Qwen3-Reranker | Planned | Needs a GPU to be practical |
+| Late chunking | Skipped | Needs token-level embeddings, which Ollama's API does not expose; collapsed on some embedders in a replication |
+| ColBERT / late interaction | Skipped | A separate multi-vector index; BGE-M3's own multi-vector mode added only +1.3 over dense |
+| Propositions | Skipped | About 6x more index units and an LLM call per chunk, for gains mostly on rare-entity factoids |
+| Self-RAG, FLARE | Skipped | Self-RAG needs its own fine-tuned checkpoint; FLARE behaved like no retrieval at 8B in FlashRAG's re-run |
+| RL search agents (Search-R1 and similar) | Skipped | Trained on Wikipedia-style corpora with their own checkpoints; out of scope for a private-document CPU demo |
+| Long context instead of retrieval | Skipped | 671 chunks of up to 384 tokens is up to ~258k tokens, far beyond what a 4B model on this CPU can read per question |
+| Semantic chunking | Skipped | Fixed-size chunking matched or beat it on real (non-stitched) documents in independent tests |
+
+## E1. Parsing can fail quietly
+
+**Question.** Does every source get fully indexed?
+**What happened.** The RAG paper's version 2 went live with **25 chunks**. Docling had run out of memory on some pages, reported a *partial* success, and the pipeline accepted it. Re-parsed cleanly, the same paper produces **75 chunks**: two-thirds of it had silently been unsearchable.
+**Fix.** The parser now raises an error unless Docling reports full success, and the source stays on its previous version.
+**Lesson.** Check the parse status, and track chunk counts per source; a drop is an alert.
+
+## E2. Guardrail false positives on tables
+
+**Question.** Does the prompt-injection scanner block harmless text?
+**Setup.** protectai/deberta-v3-base-prompt-injection-v2, block threshold 0.95, run on all 671 chunks.
+**Result.** It quarantined **14 harmless chunks**: 12 results tables and 2 blocks of FlashAttention pseudocode. Scanning each chunk *together with its section heading* (the same text we embed) cut that to **1** (a LoRA table scoring 0.957). Three planted attacks still scored 1.000.
+**Caveat.** That is 3 attacks and a handful of benign chunks: an anecdote with numbers, not a benchmark.
+
+## E3. Prompt A/B on fixed evidence
+
+**Question.** The full harness declined "What warmup schedule did the Transformer paper use?" even though retrieval ranked the right passage first. Is the prompt to blame?
+**Setup.** Same 5 passages (correct one first), same model and settings, 3 runs per variant; correct = mentions both "4000" and "square root".
+
+| Prompt variant | Correct |
+|---|---|
+| Production prompt | 2/3 |
+| + "use passage titles to identify which paper is meant" | 3/3 |
+| + that rule and "answer the part you can" | 3/3 |
+| Production prompt, paper named in the question | 3/3 |
+
+**Conclusion.** Suggestive, not decisive: 2/3 vs 3/3 on one question is within noise. The variant ("identify") went into the full end-to-end ablation (E5) instead of straight into production.
+
+## E4. Retrieval ablation
+
+**Question.** Which first-stage search and reranking setup finds the evidence best, and at what cost?
+**Setup.** 49 answerable golden questions. A chunk counts as relevant only if it contains a gold evidence span copied verbatim from the paper. Metrics: Hit@k (evidence in the top k), MRR@10 (how high the first relevant chunk ranks), nDCG@10, and Recall@5 (all sources of a multi-hop question found).
+
+| Configuration | Hit@1 | Hit@5 | MRR@10 [95% CI] | nDCG@10 | p50 latency |
+|---|---|---|---|---|---|
+| Dense only | 0.18 | 0.51 | 0.32 [0.22, 0.42] | 0.39 | 0.3 s |
+| BM25 only | 0.49 | 0.69 | 0.59 [0.47, 0.71] | 0.61 | 0.03 s |
+| Hybrid RRF (k=60) | 0.35 | 0.74 | 0.51 [0.40, 0.61] | 0.57 | 0.2 s |
+| Hybrid RRF (k=10) | 0.37 | 0.76 | 0.53 [0.42, 0.64] | 0.60 | 0.2 s |
+| Dense + jina rerank | 0.47 | 0.82 | 0.59 [0.48, 0.70] | 0.63 | 1.7 s |
+| Hybrid + jina rerank (production default) | 0.49 | 0.80 | 0.60 [0.49, 0.72] | 0.64 | 1.7 s |
+| **Hybrid + bge-v2-m3 rerank** | **0.61** | **0.86** | **0.72 [0.61, 0.82]** | **0.75** | 10.7 s |
+| HyDE + hybrid + jina rerank | 0.49 | 0.82 | 0.62 [0.51, 0.72] | 0.65 | 13.5 s |
+| Multi-query + hybrid + jina rerank | 0.49 | 0.82 | 0.61 [0.50, 0.72] | 0.65 | 10.3 s |
+
+Paired comparisons (difference in MRR@10, 95% CI):
+
+| Comparison | ΔMRR | p |
+|---|---|---|
+| BM25 vs dense | **+0.27** [+0.13, +0.41] | <0.001 |
+| Dense + rerank vs dense | **+0.27** [+0.16, +0.38] | <0.001 |
+| bge-v2-m3 vs jina reranker (both on hybrid) | **+0.12** [+0.04, +0.20] | 0.006 |
+| Hybrid + bge rerank vs BM25 | **+0.13** [+0.03, +0.24] | 0.011 |
+| Hybrid + jina rerank vs BM25 | +0.01 [−0.10, +0.12] | 0.84 |
+| Hybrid RRF vs BM25 | −0.08 [−0.20, +0.03] | 0.15 |
+| HyDE vs no expansion | +0.01 [−0.00, +0.04] | 0.15 |
+| Multi-query vs no expansion | +0.01 [−0.00, +0.03] | 0.32 |
+
+**Multiple comparisons.** We ran 11 paired comparisons on this data, so Bonferroni requires p < 0.0045. The two p < 0.001 results pass easily. The bge-vs-jina result (p = 0.006) sits right at the threshold: likely real, not certain. Hybrid + bge vs BM25 (p = 0.011) does not pass.
+
+**Findings.**
+
+1. **Reranking is the biggest lever,** as the literature predicts: it nearly doubles dense search's MRR.
+2. **The reranker model matters.** bge-reranker-v2-m3 beats the small jina model by 0.12 MRR, but costs about 6x the latency on CPU. On a GPU that cost largely disappears, so it should be the default there.
+3. **Our production default is no better than BM25 alone** on this set (+0.01, not significant). An uncomfortable result, and exactly why we measure.
+4. **Dense search is weak here,** losing to BM25 in every question category, not just numeric ones. Fusing it with BM25 via RRF *lowers* precision at the top (Hit@1 0.35 vs 0.49), because a weak list drags down a strong one; Bruch et al. report the same failure mode of RRF.
+5. **Query expansion does not pay** on top of hybrid + rerank: about +0.01 MRR for 9-12 extra seconds. This matches the published pattern that expansion helps weak retrievers and does little for strong pipelines.
+
+**Caveat: is the test set biased toward keyword search?** The golden questions were written while reading the evidence, so they reuse the papers' words, which favours BM25. That is a hypothesis, not a finding; E6 tests it by re-asking every question the way a user would.
+
+## E5. End-to-end harness ablation
+
+**Question.** What does each layer of the harness add, in correctness, safety, faithfulness and latency?
+**Configurations.** Closed book (no retrieval), naive RAG, retrieval (hybrid + rerank), the full harness (guards, corrective loop, citation and grounding checks), and the full harness with the "identify" prompt variant from E3.
+**Status.** Running. The tables and charts appear in the widget below and on the Evals page when the run finishes, and this section will summarise them.
+
+## E6. Real-user phrasing
+
+**Question.** How much does quality drop when questions are asked the way users type them (casual, vague about which paper, typos, keyword-style, wrapped in a task)?
+**Setup.** user_v1: every answerable golden question re-asked in user style, inheriting the same gold evidence, so the comparison is paired. Run through retrieval (does BM25's lead shrink?) and end to end through the HTTP API.
+**Status.** Running.
+
+## E7. Real-user journeys
+
+**Question.** Does the app hold up in real use: multi-turn chats with follow-ups that need the history, answers restricted to the sources a user ticks, several users at once, and a paper added and then removed mid-session?
+**Status.** Scheduled after E5 and E6 (they cannot share the machine).
+
+## E8. GraphRAG
+
+**Question.** Does a knowledge graph help with multi-hop questions (local search) and whole-collection questions (global search), compared with hybrid RAG and with per-paper summaries?
+**Status.** Scheduled: building the graph means one LLM call per chunk (hours on CPU).
+
+## Threats to validity
+
+- **Synthetic questions.** All questions were written by Claude, not by real users or domain experts; E6 measures one consequence of that.
+- **Small n.** 49 answerable questions give confidence intervals about ±0.1 wide on MRR; only large effects are detectable.
+- **One corpus.** Eight machine-learning papers. Results may not transfer to contracts, manuals or support tickets.
+- **Small judge.** The LLM judge is a 3B model; its agreement with the deterministic key-fact check is reported as Cohen's κ so you can see how far to trust it.
+- **CPU latency.** Absolute times are this laptop's. Rankings by cost will hold on a GPU; the gaps will shrink.
+- **Single runs.** Generation runs at temperature 0.1, so repeated runs vary slightly; we did not repeat each configuration.
+
+## What we would run next
+
+1. Re-run E4 with **bge-reranker-v2-m3 on a GPU** to confirm it as the default at production latency.
+2. **Weighted score fusion** instead of RRF, since dense and BM25 are so unequal here.
+3. A **chunk-size sweep**, and **contextual retrieval**, each as a separate index version.
+4. Collect **real user questions** from the app's query log (PII-masked) and grow the golden set from them, replacing synthetic questions over time.
+`,
+    facts: [
+      { value: "+0.27 MRR", label: "BM25 over dense retrieval on our golden set (p < 0.001)", source: "E4, retrieval-20261224-061157", url: "/evals" },
+      { value: "+0.12 MRR", label: "bge-reranker-v2-m3 over jina-reranker-v1-turbo (p = 0.006), at ~6x CPU latency", source: "E4, retrieval-20261224-061157", url: "/evals" },
+      { value: "+0.01 MRR", label: "HyDE over no expansion, for +12 s per query (not significant)", source: "E4, retrieval-20261224-061157", url: "/evals" },
+      { value: "25 → 75", label: "Chunks for the RAG paper after fixing a silent partial parse", source: "E1, ingestion logs", url: "/lab/parsing-chunking" },
+      { value: "14 → 1", label: "Harmless chunks quarantined by the injection scanner, before vs after adding heading context", source: "E2", url: "/lab/guardrails" },
+    ],
+    code: [
+      { path: "backend/src/groundwork/evals/runner.py", what: "Retrieval and end-to-end ablations, resume, separate judge pass" },
+      { path: "backend/src/groundwork/evals/metrics.py", what: "Rank metrics, bootstrap CIs, paired bootstrap, McNemar, Cohen's kappa" },
+      { path: "backend/src/groundwork/evals/journeys.py", what: "Real-user journeys through the HTTP API" },
+      { path: "backend/src/groundwork/evals/report.py", what: "Renders any run as Markdown tables" },
+      { path: "backend/evals/datasets/", what: "golden_v1, user_v1, journeys_v1, global_v1" },
+    ],
+    interview: [
+      { q: "Your hybrid search did worse than BM25 at rank 1. What does that tell you?", a: "That RRF is not free: it averages ranks, so a much weaker retriever drags the stronger one's top results down. Hybrid still found more evidence somewhere in the top 5, which is what the reranker needs. The fixes are a better reranker (bge-v2-m3 gave +0.12 MRR), weighted fusion that trusts the stronger list more, or a better embedder; I'd test all three as paired comparisons." },
+      { q: "How do you know your eval set isn't flattering your system?", a: "I assume it is until shown otherwise. The questions were written from the evidence, so they share its vocabulary, which favours keyword search. I measure that directly by re-asking every question in user style with the same gold evidence, and I plan to replace synthetic questions with PII-masked real queries from the log." },
+    ],
+  },
 ];
 
 // Lesson numbers follow array order, so inserting a lesson never leaves stale numbers.

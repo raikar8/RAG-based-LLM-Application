@@ -54,6 +54,13 @@ class Item:
 
 def load(name: str = "golden_v1") -> list[Item]:
     raw = yaml.safe_load((DATASETS / f"{name}.yaml").read_text(encoding="utf-8"))
+    if "subset_of" in raw:
+        # A frozen subset: the same items (same ids, same gold) as the parent set, so results on the
+        # subset stay comparable, question by question, with any run on the full set.
+        parent = {i.id: i for i in load(raw["subset_of"])}
+        missing = [i for i in raw["ids"] if i not in parent]
+        assert not missing, f"subset ids not in {raw['subset_of']}: {missing}"
+        return [parent[i] for i in raw["ids"]]
     if raw["items"] and "base" in raw["items"][0]:
         # A re-phrasing set: each item re-asks a golden question, so it inherits that item's gold.
         gold = {i.id: i for i in load(raw.get("base_dataset", "golden_v1"))}

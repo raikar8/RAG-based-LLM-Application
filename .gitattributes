@@ -1,0 +1,14 @@
+# Store text with LF line endings in the repo; check out with the platform's native endings.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch line endings or try to diff.
+*.png binary
+*.jpg binary
+*.ico binary
+*.pdf binary
+*.woff2 binary

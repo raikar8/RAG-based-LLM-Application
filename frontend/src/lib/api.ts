@@ -4,6 +4,19 @@
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
+/**
+ * Server JSON whose shape varies by harness step, eval kind or lab widget. These payloads are read
+ * defensively at the point of use; giving each one a full static type is tracked as follow-up work.
+ * This is the single deliberate `any` in the client.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Json = any;
+
+/** Message of a thrown value, whatever was thrown. */
+export function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 export type SourceStatus =
   | "queued" | "parsing" | "chunking" | "scanning" | "embedding" | "indexing" | "guiding"
   | "ready" | "failed" | "deleting";
@@ -43,7 +56,7 @@ export type Layer = "guide" | "sensor" | "tool" | "model";
 
 export interface StepEvent {
   node: string; status: "start" | "end"; layer: Layer; method: "computational" | "inferential";
-  label: string; explain: string; ms?: number; details?: Record<string, any>;
+  label: string; explain: string; ms?: number; details?: Record<string, Json>;
 }
 
 export interface GroundingSentence { text: string; score: number; supported: boolean }
@@ -78,11 +91,29 @@ class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+// Every request has a deadline: a request lost on a dead connection (e.g. the API restarted mid-flight)
+// must fail visibly, not leave a spinner forever. Reads are idempotent, so they get one quick retry.
+const READ_TIMEOUT_MS = 20_000;
+const WRITE_TIMEOUT_MS = 300_000; // writes may run a model on a CPU (overview, lab widgets, uploads)
+
+async function send(path: string, init: RequestInit | undefined, timeoutMs: number): Promise<Response> {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  return fetch(`${API_URL}${path}`, {
     ...init,
+    signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
     headers: init?.body instanceof FormData ? init?.headers : { "Content-Type": "application/json", ...init?.headers },
   });
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const isRead = !init?.method || init.method === "GET";
+  let res: Response;
+  try {
+    res = await send(path, init, isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  } catch (e) {
+    if (!isRead || init?.signal?.aborted) throw e;
+    res = await send(path, init, READ_TIMEOUT_MS); // one retry, on a fresh connection
+  }
   if (!res.ok) {
     let msg = res.statusText;
     try { const j = await res.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
@@ -137,11 +168,11 @@ export const api = {
   labChunking: (source_id: string, chunk_tokens: number, overlap_tokens: number) => req<{ structured: { stats: ChunkStats; chunks: { index: number; tokens: number; headings: string[]; page: number; kind: string; text: string }[] }; fixed: { stats: ChunkStats; chunks: { index: number; tokens: number; text: string }[]; chunk_tokens: number; overlap_tokens: number } }>("/api/lab/chunking", { method: "POST", body: JSON.stringify({ source_id, chunk_tokens, overlap_tokens }) }),
 
   health: () => req<{ ok: boolean; checks: { name: string; ok: boolean; ms: number; detail: string }[] }>("/api/health"),
-  config: () => req<any>("/api/config"),
-  monitoring: (nb?: string, hours = 168) => req<any>(`/api/monitoring/summary?hours=${hours}${nb ? `&notebook_id=${nb}` : ""}`),
-  evalRuns: () => req<any[]>("/api/evals/runs"),
-  evalRun: (id: string) => req<any>(`/api/evals/runs/${id}`),
-  graph: (q?: string) => req<any>(`/api/graphrag${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  config: () => req<Json>("/api/config"),
+  monitoring: (nb?: string, hours = 168) => req<Json>(`/api/monitoring/summary?hours=${hours}${nb ? `&notebook_id=${nb}` : ""}`),
+  evalRuns: () => req<Json[]>("/api/evals/runs"),
+  evalRun: (id: string) => req<Json>(`/api/evals/runs/${id}`),
+  graph: (q?: string) => req<Json>(`/api/graphrag${q ? `?q=${encodeURIComponent(q)}` : ""}`),
 };
 
 export interface ChunkStats { count: number; min?: number; median?: number; max?: number; total?: number }
@@ -187,7 +218,7 @@ export async function streamSSE(path: string, body: unknown, h: StreamHandlers, 
         else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
       }
       if (!data.length) continue;
-      let payload: any;
+      let payload: Json;
       try { payload = JSON.parse(data.join("\n")); } catch { continue; }
       switch (event) {
         case "meta": h.onMeta?.(payload); break;
