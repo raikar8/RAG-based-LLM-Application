@@ -40,3 +40,6 @@ frontend/next-env.d.ts
 Thumbs.db
 .vscode/
 .idea/
+
+# Hands-on labs: the learner's own work (copied from labs/starters on first open)
+labs/workspace/

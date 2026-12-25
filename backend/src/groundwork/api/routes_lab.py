@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException
 
-from groundwork.api.schemas import ChunkingLabIn, GroundingLabIn, GuardLabIn, RetrievalLabIn
+from groundwork.api.schemas import ChunkingLabIn, EmbedLabIn, GroundingLabIn, GuardLabIn, RetrievalLabIn, TokenizeLabIn
 from groundwork.config import get_settings
 from groundwork.db import Source, session
 from groundwork.guardrails.grounding import check_grounding
@@ -102,6 +102,29 @@ def _tokenizer():
     from transformers import AutoTokenizer
 
     return AutoTokenizer.from_pretrained(get_settings().chunk_tokenizer)
+
+
+@router.post("/tokenize")
+async def tokenize(body: TokenizeLabIn):
+    """The real tokenizer's view of a text: subword pieces and their vocabulary ids."""
+    t0 = time.perf_counter()
+    tok = _tokenizer()
+    ids = await asyncio.to_thread(lambda: tok.encode(body.text, add_special_tokens=False))
+    pieces = [tok.decode([i]) for i in ids]
+    return {"tokenizer": get_settings().chunk_tokenizer, "vocab_size": len(tok), "ids": ids, "pieces": pieces,
+            "chars": len(body.text), "words": len(body.text.split()), "ms": _ms(t0)}
+
+
+@router.post("/embed")
+async def embed(body: EmbedLabIn):
+    """Raw dense vectors from the app's embedder, for the embeddings widget (similarity, truncation, quantization)."""
+    t0 = time.perf_counter()
+    try:
+        vecs = await dense_embedder().embed_documents(body.texts)
+    except Exception as e:  # embedder server down: tell the UI instead of a bare 500
+        raise HTTPException(503, f"embedder unavailable: {e}") from e
+    return {"model": get_settings().embed_model, "dim": len(vecs[0]) if vecs else 0,
+            "vectors": [[round(x, 5) for x in v] for v in vecs], "ms": _ms(t0)}
 
 
 @router.post("/chunking")

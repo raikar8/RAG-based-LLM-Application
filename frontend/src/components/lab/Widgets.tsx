@@ -12,6 +12,11 @@ import { CandidateTable } from "@/components/harness/StepDetails";
 import { Answer } from "@/components/chat/Answer";
 import { useLabNotebook } from "./useLabNotebook";
 import { EvalResultsWidget, GraphWidget } from "./EvalWidgets";
+import { KvMemoryWidget, SpecDecodeWidget } from "./OptimizationWidgets";
+import {
+  AttentionKvWidget, DecisionWidget, EmbedLabWidget, EvalStatsWidget, LatencyBudgetWidget, LoopDepthWidget, LoraWidget,
+  PositionalWidget, QuantizeWidget, ReliabilityWidget, TokenizerWidget,
+} from "./CourseWidgets";
 
 type LabNb = ReturnType<typeof useLabNotebook>;
 
@@ -714,5 +719,19 @@ export function LessonWidget({ widget }: { widget: Widget }) {
     case "metrics": return <MetricsWidget />;
     case "monitoring": return <MonitoringWidget />;
     case "capacity": return <CapacityWidget />;
+    case "kv-memory": return <KvMemoryWidget />;
+    case "spec-decode": return <SpecDecodeWidget />;
+    case "moe-memory": return <KvMemoryWidget initial="qwen3-30b-a3b" />;
+    case "tokenizer": return <TokenizerWidget />;
+    case "positional": return <PositionalWidget />;
+    case "embed-lab": return <EmbedLabWidget />;
+    case "attention-kv": return <AttentionKvWidget />;
+    case "quantize": return <QuantizeWidget />;
+    case "lora": return <LoraWidget />;
+    case "latency-budget": return <LatencyBudgetWidget />;
+    case "eval-stats": return <EvalStatsWidget />;
+    case "reliability": return <ReliabilityWidget />;
+    case "decision": return <DecisionWidget />;
+    case "loop-depth": return <LoopDepthWidget />;
   }
 }

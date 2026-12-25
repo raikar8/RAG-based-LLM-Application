@@ -108,6 +108,11 @@ class Settings(BaseSettings):
     worker_metrics_port: int = 0  # >0: a standalone worker exposes Prometheus metrics on this port
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     max_upload_mb: int = 50
+    # Hands-on labs run the learner's own Python code with pytest, so they are a local-learning feature only:
+    # on by default in dev and test, off in prod (compose sets GW_ENV=prod). Never expose them publicly.
+    labs_dir: Path = REPO_ROOT / "labs"
+    labs_enabled: bool | None = None  # None -> enabled unless env == "prod"
+    labs_timeout_s: float = 60.0
 
     # ------------------------------------------------------------------------------------------------
     @property
@@ -115,6 +120,10 @@ class Settings(BaseSettings):
         if self.database_url:
             return self.database_url
         return f"sqlite+aiosqlite:///{(self.data_dir / 'groundwork.db').as_posix()}"
+
+    @property
+    def labs_on(self) -> bool:
+        return self.env != "prod" if self.labs_enabled is None else self.labs_enabled
 
     @property
     def uploads_dir(self) -> Path:

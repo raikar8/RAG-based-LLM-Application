@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from groundwork.api import routes_chat, routes_lab, routes_notebooks, routes_ops
+from groundwork.api import routes_chat, routes_lab, routes_labs, routes_notebooks, routes_ops
 from groundwork.config import get_settings
 from groundwork.db import init_db
 from groundwork.ingest.worker import run_worker
@@ -97,7 +97,8 @@ def create_app() -> FastAPI:
         response.headers["x-request-id"] = rid
         return response
 
-    for r in (routes_notebooks.router, routes_chat.router, routes_lab.router, routes_ops.router):
+    routers = (routes_notebooks.router, routes_chat.router, routes_lab.router, routes_labs.router, routes_ops.router)
+    for r in routers:
         app.include_router(r)
     Instrumentator(excluded_handlers=["/metrics"]).instrument(app).expose(app, include_in_schema=False)
     return app

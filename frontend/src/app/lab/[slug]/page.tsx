@@ -12,7 +12,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/lab/[slug]">) {
   const { slug } = await params;
   const l = lessonBySlug(slug);
-  return { title: l ? `${l.n}. ${l.title} · Harness Lab` : "Harness Lab" };
+  return { title: l ? `${l.title} · Learning Lab` : "Learning Lab" };
 }
 
 // The URL param is read inside Suspense, so client navigations between lessons can show the

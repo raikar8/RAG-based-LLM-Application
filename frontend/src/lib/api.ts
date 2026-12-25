@@ -124,6 +124,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (ct.includes("json") ? res.json() : res.text()) as Promise<T>;
 }
 
+export interface LabTest { name: string; status: "passed" | "failed" | "error" | "skipped"; message: string; ms: number }
+export interface LabRun { status: "passed" | "failed" | "error" | "timeout"; passed: number; total: number; tests: LabTest[]; output: string; ms: number }
+
 export const api = {
   notebooks: () => req<Notebook[]>("/api/notebooks"),
   notebook: (id: string) => req<Notebook>(`/api/notebooks/${id}`),
@@ -167,6 +170,17 @@ export const api = {
   labGrounding: (answer: string, evidence: string) => req<{ score_min: number; score_mean: number; sentences: GroundingSentence[]; threshold: number; model: string; available: boolean; ms: number }>("/api/lab/grounding", { method: "POST", body: JSON.stringify({ answer, evidence }) }),
   labChunking: (source_id: string, chunk_tokens: number, overlap_tokens: number) => req<{ structured: { stats: ChunkStats; chunks: { index: number; tokens: number; headings: string[]; page: number; kind: string; text: string }[] }; fixed: { stats: ChunkStats; chunks: { index: number; tokens: number; text: string }[]; chunk_tokens: number; overlap_tokens: number } }>("/api/lab/chunking", { method: "POST", body: JSON.stringify({ source_id, chunk_tokens, overlap_tokens }) }),
 
+  labTokenize: (text: string) =>
+    req<{ tokenizer: string; vocab_size: number; ids: number[]; pieces: string[]; chars: number; words: number; ms: number }>("/api/lab/tokenize", { method: "POST", body: JSON.stringify({ text }) }),
+  labEmbed: (texts: string[]) =>
+    req<{ model: string; dim: number; vectors: number[][]; ms: number }>("/api/lab/embed", { method: "POST", body: JSON.stringify({ texts }) }),
+
+  labs: () => req<{ enabled: boolean; labs: { id: string; started: boolean; modified: number | null }[] }>("/api/labs"),
+  lab: (id: string) => req<{ id: string; code: string; starter: string; tests: string; started: boolean }>(`/api/labs/${id}`),
+  saveLab: (id: string, code: string) => req<{ saved: boolean }>(`/api/labs/${id}`, { method: "PUT", body: JSON.stringify({ code }) }),
+  runLab: (id: string, code: string) => req<LabRun>(`/api/labs/${id}/run`, { method: "POST", body: JSON.stringify({ code }) }),
+  resetLab: (id: string) => req<{ code: string }>(`/api/labs/${id}/reset`, { method: "POST" }),
+  labSolution: (id: string) => req<{ code: string }>(`/api/labs/${id}/solution`),
   health: () => req<{ ok: boolean; checks: { name: string; ok: boolean; ms: number; detail: string }[] }>("/api/health"),
   config: () => req<Json>("/api/config"),
   monitoring: (nb?: string, hours = 168) => req<Json>(`/api/monitoring/summary?hours=${hours}${nb ? `&notebook_id=${nb}` : ""}`),

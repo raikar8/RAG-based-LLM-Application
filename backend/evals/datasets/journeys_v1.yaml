@@ -56,7 +56,7 @@ scoping:
 
 load:
   # Concurrent users hitting the API at once. On one CPU and one local model server, requests queue;
-  # this measures how badly, which is the case for continuous batching on a GPU (lesson 15).
+  # this measures how badly, which is the case for continuous batching on a GPU (Lab: Serving & scaling).
   concurrency: [1, 2, 4]
   questions_per_level: 8
   dataset: user_v1

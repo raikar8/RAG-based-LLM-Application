@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from groundwork.db import PIPELINE_STAGES, Conversation, Message, Notebook, Source
 from groundwork.harness.config import HarnessConfig
@@ -153,6 +153,23 @@ class RetrievalLabIn(BaseModel):
 
 class GuardLabIn(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+
+
+class TokenizeLabIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class EmbedLabIn(BaseModel):
+    # A handful of short sentences: the widget computes similarities client-side at several dimensions.
+    texts: list[str] = Field(min_length=2, max_length=8)
+
+    @field_validator("texts")
+    @classmethod
+    def _short(cls, v: list[str]) -> list[str]:
+        v = [t.strip() for t in v]
+        if any(not t or len(t) > 500 for t in v):
+            raise ValueError("each text must be 1-500 characters")
+        return v
 
 
 class GroundingLabIn(BaseModel):

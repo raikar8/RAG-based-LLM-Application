@@ -30,6 +30,14 @@ jobs:
         run: uv run ruff check src tests
       - name: Unit tests
         run: uv run pytest -q
+      - name: Hands-on labs (solutions pass, starters fail)
+        run: |
+          uv run ruff check ../labs --line-length 120 --select E,F,I,B,UP,SIM
+          LAB_TARGET=solutions uv run pytest -q -c ../labs/pytest.ini ../labs/tests
+          # Every check must fail on the untouched stubs, or it isn't testing anything:
+          # the summary line must read "N failed in ...", with no "passed".
+          LAB_TARGET=starters uv run pytest -q -c ../labs/pytest.ini ../labs/tests > starters.log 2>&1 || true
+          tail -n 1 starters.log | grep -Eq "^[0-9]+ failed in" || { tail -n 30 starters.log; exit 1; }
       - name: Eval datasets load and are well-formed
         run: |
           uv run python -c "

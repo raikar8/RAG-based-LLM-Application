@@ -255,6 +255,8 @@ E2E_CONFIGS: dict[str, tuple[str, dict]] = {
     "closed_book": ("closed_book", {}),
     "naive": ("naive", {}),
     "retrieval": ("retrieval", {}),
+    # Same harness, stronger (slower) reranker: does its higher MRR turn into better answers?
+    "retrieval+bge": ("retrieval", {"rerank_model": "BAAI/bge-reranker-v2-m3-int8"}),
     "fast": ("fast", {}),
     "full": ("full", {}),
     "full+identify": ("full", {"prompt_variant": "identify"}),

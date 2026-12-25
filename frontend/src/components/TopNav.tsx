@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 
 const LINKS = [
   { href: "/", label: "Notebooks", icon: BookOpen, match: (p: string) => p === "/" || p.startsWith("/notebooks") },
-  { href: "/lab", label: "Harness Lab", icon: GraduationCap, match: (p: string) => p.startsWith("/lab") },
+  { href: "/lab", label: "Learning Lab", icon: GraduationCap, match: (p: string) => p.startsWith("/lab") },
   { href: "/evals", label: "Evals", icon: FlaskConical, match: (p: string) => p.startsWith("/evals") },
   { href: "/monitoring", label: "Monitoring", icon: Activity, match: (p: string) => p.startsWith("/monitoring") },
 ];

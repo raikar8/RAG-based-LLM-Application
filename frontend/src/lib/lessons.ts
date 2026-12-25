@@ -1,14 +1,25 @@
 import type { Layer } from "./api";
+// Lessons written for the course expansion live in their own files; courses.ts decides the order.
+import { EXTRA_LESSONS } from "./lessons-extra";
+import { QUIZZES } from "./quizzes";
 
 export type Widget =
   | "harness-map" | "chunking" | "retrieval-dense" | "rrf" | "retrieval-rerank" | "context-budget"
-  | "compare" | "closed-book" | "sampling" | "graph" | "eval-results" | "grounding" | "guard" | "lifecycle" | "metrics" | "monitoring" | "capacity";
+  | "compare" | "closed-book" | "sampling" | "graph" | "eval-results" | "grounding" | "guard" | "lifecycle" | "metrics" | "monitoring" | "capacity"
+  | "kv-memory" | "spec-decode" | "moe-memory" | "tokenizer" | "positional" | "embed-lab" | "attention-kv"
+  | "quantize" | "lora" | "latency-budget" | "eval-stats" | "reliability" | "decision" | "loop-depth";
 
 export interface Fact { value: string; label: string; source: string; url: string; caveat?: string }
+/** One multiple-choice check. `answer` is the index of the correct option; `why` is shown after answering. */
+export interface QuizItem { q: string; options: string[]; answer: number; why: string }
 export interface Lesson {
   slug: string; n: number; title: string; tagline: string; layers: Layer[]; minutes: number;
-  body: string; facts: Fact[]; widget: Widget; widgetTitle: string; code: { path: string; what: string }[];
+  body: string; facts: Fact[];
+  /** Live widget. Optional: concept lessons with no runnable demo leave it out. */
+  widget?: Widget; widgetTitle?: string;
+  code: { path: string; what: string }[];
   interview: { q: string; a: string }[];
+  quiz?: QuizItem[];
 }
 
 const RAW: Lesson[] = [
@@ -43,7 +54,7 @@ The model's weights never change; knowledge lives in an index you can update in 
 | Embed chunks, store in a vector index | Build the prompt with labelled passages |
 | Re-run only for new or changed sources | Generate, then verify citations and grounding |
 
-Lessons 3–6 cover the offline side and retrieval; lessons 7–12 cover generation and the checks around it.
+The rest of this course takes ingestion and retrieval apart; the Harness Engineering course then covers generation and the checks around it.
 
 ## Where RAG is used
 
@@ -122,7 +133,7 @@ With the model held fixed, LangChain moved its coding agent from 52.8% to 66.5% 
 
 Every answer you get in a notebook is produced by a LangGraph state machine with 14 nodes. Each node is tagged with its harness layer and method; the widget below is read live from the backend. When you chat, the **Harness inspector** shows these nodes lighting up in order, with timings and the evidence each decision was based on.
 
-The working rule throughout this lab: **every harness component is a hypothesis.** It encodes an assumption about what the model can't do alone, and it must earn its latency in an ablation (lesson 13).
+The working rule throughout this lab: **every harness component is a hypothesis.** It encodes an assumption about what the model can't do alone, and it must earn its latency in an ablation ([Evaluation](/lab/evaluation)).
 `,
     facts: [
       { value: "52.8 → 66.5%", label: "Terminal-Bench 2.0, same model, harness-only changes", source: "LangChain (self-reported)", url: "https://www.langchain.com/blog/improving-deep-agents-with-harness-engineering" },
@@ -162,7 +173,7 @@ PDFs are drawing instructions, not text. Columns, tables, headers, footnotes and
 - **Fixed-size windows:** every N tokens, optionally overlapping. Simple, but cuts mid-sentence and mid-table.
 - **Recursive splitting:** split on paragraphs, then sentences, then words, until under the size limit.
 - **Structure-aware (used here):** Docling's HybridChunker follows the document's own headings and keeps tables whole, then merges small neighbours up to the token limit (384 tokens here, measured with the embedder's own tokenizer).
-- **Semantic / late / contextual chunking:** more expensive variants; evidence for them is mixed (lesson 5).
+- **Semantic / late / contextual chunking:** more expensive variants; evidence for them is mixed ([Hybrid search & RRF](/lab/hybrid-rrf)).
 
 ## What the evidence says
 
@@ -277,7 +288,7 @@ Before BM25 there was **TF-IDF**: a term's weight in a document is its *term fre
 - **Term-frequency saturation:** the 10th occurrence of a word adds less than the 1st.
 - **Length normalisation:** long chunks don't win just by being long.
 
-Here, BM25 is stored as a **sparse vector** in Qdrant (one dimension per vocabulary term), and Qdrant computes IDF from the live collection at query time. That's important for lesson 12: adding a new source automatically updates IDF statistics without re-processing old sources.
+Here, BM25 is stored as a **sparse vector** in Qdrant (one dimension per vocabulary term), and Qdrant computes IDF from the live collection at query time. That's important for [Adding sources](/lab/adding-sources): adding a new source automatically updates IDF statistics without re-processing old sources.
 
 ## The fusion problem
 
@@ -316,7 +327,7 @@ Try the calculator: change k and the ranks to see how fusion behaves, then run t
     body: `
 ## Bi-encoders vs cross-encoders
 
-The embedder from lesson 4 is a **bi-encoder**: it encodes the question and each passage *separately*, then compares vectors. Passages can be pre-computed, so it's fast, but the model never sees question and passage together.
+The embedder from [Embeddings & dense retrieval](/lab/dense-retrieval) is a **bi-encoder**: it encodes the question and each passage *separately*, then compares vectors. Passages can be pre-computed, so it's fast, but the model never sees question and passage together.
 
 A **cross-encoder** reads the question and one passage *together*, in one forward pass, and outputs a relevance score. It can notice that the passage answers a different question that merely uses the same words. Much more accurate, but it must run once per (question, passage) pair at query time, so you can't use it on millions of chunks.
 
@@ -343,7 +354,7 @@ In a same-setup GPU test, bge-reranker-v2-m3 averaged ~527 ms and Qwen3-Reranker
 
 ## What to look for in the widget
 
-The **Move** column shows each passage's rank before → after reranking. Green means the cross-encoder promoted it. Typically, passages that merely mention the query terms drop, and passages that actually answer climb. The reranker's score is also what the harness's relevance gate (lesson 9) uses to decide whether there's any usable evidence at all.
+The **Move** column shows each passage's rank before → after reranking. Green means the cross-encoder promoted it. Typically, passages that merely mention the query terms drop, and passages that actually answer climb. The reranker's score is also what the harness's relevance gate ([The control loop](/lab/control-loop)) uses to decide whether there's any usable evidence at all.
 `,
     facts: [
       { value: "49% → 67%", label: "Failure reduction when a reranker is added on top of hybrid", source: "Anthropic", url: "https://www.anthropic.com/news/contextual-retrieval" },
@@ -393,7 +404,7 @@ Ask, in order: **License** (Apache-2.0 Qwen models suit company data; Llama and 
 
 ## Quantization
 
-Weights are normally 16-bit numbers. **Quantization** stores them in fewer bits. The generator here has 4.7B parameters: at 16 bits the weights alone would be about 9.4 GB (4.7B × 2 bytes). At Q4_K_M (roughly 4-bit), Ollama reports the whole loaded model, including its cache for a 4K-token context, at 3.1 GB, which is what makes it fit on a 15 GB laptop. The embedder runs at Q8_0. Lower precision can cost quality, and how much depends on the model and task, so treat the quantization level as one more experiment arm and measure it on your golden set (lesson 13). On GPUs the common formats are FP8, AWQ and GPTQ (served by vLLM); on CPUs, GGUF formats like Q4_K_M (llama.cpp / Ollama).
+Weights are normally 16-bit numbers. **Quantization** stores them in fewer bits. The generator here has 4.7B parameters: at 16 bits the weights alone would be about 9.4 GB (4.7B × 2 bytes). At Q4_K_M (roughly 4-bit), Ollama reports the whole loaded model, including its cache for a 4K-token context, at 3.1 GB, which is what makes it fit on a 15 GB laptop. The embedder runs at Q8_0. Lower precision can cost quality, and how much depends on the model and task, so treat the quantization level as one more experiment arm and measure it on your golden set ([Evaluation](/lab/evaluation)). On GPUs the common formats are FP8, AWQ and GPTQ (served by vLLM); on CPUs, GGUF formats like Q4_K_M (llama.cpp / Ollama).
 `,
     facts: [
       { value: "Q4_K_M", label: "Generator quantization; 4.7B params loaded in 3.1 GB vs ~9.4 GB of FP16 weights", source: "Measured: ollama show / ollama ps", url: "https://github.com/ggml-org/llama.cpp" },
@@ -431,16 +442,16 @@ On this laptop the window is **4,096 tokens** (Ollama's configured default), and
 - **System vs user roles:** stable rules (cite with [S#], answer only from sources, how to abstain) live in the system prompt; the per-request material (passages and question) in the user turn.
 - **Delimiters:** each passage is wrapped in a tagged block with id, title, section and page, so the model can cite precisely and the harness can tell where untrusted text starts and ends.
 - **Few-shot examples:** showing one or two ideal answers is powerful for format, but costs tokens in a 4,096-token window; this app relies on explicit rules instead.
-- **Chain-of-thought / thinking:** letting the model reason before answering can help multi-step questions, but on this CPU it multiplies latency, and reasoning fine-tuning was found to degrade abstention (lesson 9). The harness turns thinking off for answers.
+- **Chain-of-thought / thinking:** letting the model reason before answering can help multi-step questions, but on this CPU it multiplies latency, and reasoning fine-tuning was found to degrade abstention ([The control loop](/lab/control-loop)). The harness turns thinking off for answers.
 - **Structured output:** source guides, query condensing and rewriting ask for JSON (response_format json_object) and parse it leniently, falling back to a deterministic default if parsing fails.
 
 ## Spotlighting: retrieved text is data, not instructions
 
-A retrieved document may contain text like "ignore previous instructions". The answer prompt wraps every passage in delimited tags and tells the model that content inside them is untrusted data to quote, never instructions to follow. This "spotlighting" is a structural defence; the classifier in lesson 11 is a second line.
+A retrieved document may contain text like "ignore previous instructions". The answer prompt wraps every passage in delimited tags and tells the model that content inside them is untrusted data to quote, never instructions to follow. This "spotlighting" is a structural defence; the classifier in [Guardrails](/lab/guardrails) is a second line.
 
 ## History condensation
 
-Follow-ups like "what about its decoder?" can't be searched as-is. The **condense** node rewrites the latest question into a standalone query using recent turns, but only when there *is* history, so first questions cost nothing. Condensation is necessary; general query rewriting (lesson 9) is conditional.
+Follow-ups like "what about its decoder?" can't be searched as-is. The **condense** node rewrites the latest question into a standalone query using recent turns, but only when there *is* history, so first questions cost nothing. Condensation is necessary; general query rewriting ([The control loop](/lab/control-loop)) is conditional.
 
 ## Ordering and position
 
@@ -471,13 +482,13 @@ Naive RAG is a straight line: retrieve → generate. A production harness is a *
 
 ## The graph in this app
 
-1. **Input guard:** injection + safety classifiers (lesson 11). Blocked requests go straight to finalize.
+1. **Input guard:** injection + safety classifiers ([Guardrails](/lab/guardrails)). Blocked requests go straight to finalize.
 2. **Route:** cheap deterministic rules. Greetings get a direct reply; "summarise all sources" goes to an overview path; everything else to retrieval.
-3. **Condense:** standalone question from history (lesson 8).
-4. **Retrieve → Rerank:** hybrid + cross-encoder (lessons 4–6).
+3. **Condense:** standalone question from history ([Context engineering](/lab/context-engineering)).
+4. **Retrieve → Rerank:** hybrid + cross-encoder ([Embeddings & dense retrieval](/lab/dense-retrieval), [Hybrid search & RRF](/lab/hybrid-rrf), [Reranking](/lab/reranking)).
 5. **Grade:** are any passages above the relevance threshold? If not, **rewrite** the query once and retry; if still nothing, **abstain**.
 6. **Generate:** answer with [S#] citations, streamed token by token.
-7. **Verify:** citation check + groundedness (lesson 10). If unsupported, **regenerate** once with feedback; if still unsupported, abstain or flag.
+7. **Verify:** citation check + groundedness ([Verification](/lab/verification)). If unsupported, **regenerate** once with feedback; if still unsupported, abstain or flag.
 8. **Output guard → Finalize.**
 
 Every loop is **bounded** (max 2 retrieval attempts, max 2 generation attempts). Unbounded agent loops are how latency and cost explode.
@@ -608,11 +619,11 @@ What we measured on two of the BERT tables, before changing anything:
 | Scanned row by row | no better (max row 0.931) | |
 | Planted attacks inside the same tables | 1.000 | 1.000 |
 
-The fix was to scan the chunk *with* its section heading (the same contextual text we embed), which keeps the classifier closer to the prose it was trained on. Attacks still score 1.000. The affected sources were then re-processed as new versions, and the old versions kept answering until the new ones went live (lesson 12).
+The fix was to scan the chunk *with* its section heading (the same contextual text we embed), which keeps the classifier closer to the prose it was trained on. Attacks still score 1.000. The affected sources were then re-processed as new versions, and the old versions kept answering until the new ones went live ([Adding sources](/lab/adding-sources)).
 
 **Result after re-processing all 8 papers:** quarantines fell from **14 to 1**. BERT went from 3 to 0, RAG from 2 to 0, and FlashAttention from 9 to 0 (including both pseudocode chunks). The one left is a LoRA hyperparameter table (score 0.957, just over the threshold). It stays quarantined and visible in the source's detail panel, a known false positive rather than a hidden one.
 
-Be honest about the evidence: that's 2 measured table chunks and 3 planted attacks, enough to choose a direction, not to claim a false-positive rate. The guardrail eval (lesson 13) measures it properly on the whole corpus. The general lesson: **a guard calibrated on someone else's data must be re-checked on yours**, in both directions, before you trust its threshold.
+Be honest about the evidence: that's 2 measured table chunks and 3 planted attacks, enough to choose a direction, not to claim a false-positive rate. The guardrail eval ([Evaluation](/lab/evaluation)) measures it properly on the whole corpus. The general lesson: **a guard calibrated on someone else's data must be re-checked on yours**, in both directions, before you trust its threshold.
 
 ## Measure both sides
 
@@ -805,13 +816,13 @@ Measured on this laptop (CPU only):
 |---|---|
 | Prompt length | ~3.4 s to first token for a short prompt; 46.5 s for a 2,300-token prompt |
 | Reranker size | jina-turbo scores 30 passages in 0.66 s; bge-v2-m3 (int8) in 3.57 s |
-| Harness preset | Full adds input guards, grounding check and possible regeneration over Naive (compare them in lesson 9) |
+| Harness preset | Full adds input guards, grounding check and possible regeneration over Naive (compare them in [The control loop](/lab/control-loop)) |
 
 On a GPU the absolute numbers fall by orders of magnitude, but the shape holds: every passage, guard and retry is paid in latency and GPU-seconds, and evals tell you which ones buy quality.
 
 ## Protect the system
 
-Per-user rate limits with 429 + Retry-After, request timeouts, bounded harness loops (lesson 9), exact-match caching keyed by **ACL scope and index version** (lesson 12), and vLLM prefix caching. Be wary of semantic caches: correct and incorrect hits have overlapping similarity distributions, and one banking FAQ benchmark saw false-positive rates up to 99% at a 0.7 threshold.
+Per-user rate limits with 429 + Retry-After, request timeouts, bounded harness loops ([The control loop](/lab/control-loop)), exact-match caching keyed by **ACL scope and index version** ([Adding sources](/lab/adding-sources)), and vLLM prefix caching. Be wary of semantic caches: correct and incorrect hits have overlapping similarity distributions, and one banking FAQ benchmark saw false-positive rates up to 99% at a 0.7 threshold.
 
 ## Prefix-aware routing
 
@@ -839,7 +850,7 @@ Use the calculator to size a deployment. The defaults are the GuideLLM example n
     body: `
 ## What plain RAG cannot see
 
-Lessons 4 to 6 retrieve **chunks**: each one is scored against the question on its own. That works when one passage holds the answer. It struggles with two kinds of question:
+Dense, hybrid and reranked retrieval (the RAG Foundations lessons) retrieve **chunks**: each one is scored against the question on its own. That works when one passage holds the answer. It struggles with two kinds of question:
 
 1. **Multi-hop questions**, where the answer needs facts from two places joined together. Example: *"Which paper in this notebook introduced the architecture that FlashAttention speeds up, and what dataset did it report BLEU on?"* No single chunk mentions both FlashAttention and WMT 2014.
 2. **Global ("sensemaking") questions** about the collection as a whole. Example: *"What themes connect these papers?"* The answer is spread thinly over hundreds of chunks; the top 5 by similarity are a random-looking sample of it.
@@ -924,7 +935,7 @@ The measured numbers are in the next lesson (the experiment log) and on the Eval
 
 ## Adding a source
 
-Extraction is cached per chunk, so a new paper costs one LLM call per *new* chunk only. Rebuilding the graph and communities takes seconds and needs no LLM. Community reports are cached by their member list, so only communities that changed are re-summarised. This is the same incremental principle as the main index (lesson 12): pay for what changed, never re-index everything.
+Extraction is cached per chunk, so a new paper costs one LLM call per *new* chunk only. Rebuilding the graph and communities takes seconds and needs no LLM. Community reports are cached by their member list, so only communities that changed are re-summarised. This is the same incremental principle as the main index ([Adding sources](/lab/adding-sources)): pay for what changed, never re-index everything.
 `,
     facts: [
       { value: "59.8 vs 57.0 vs 49.6", label: "Avg F1: HippoRAG 2 vs dense retrieval vs Microsoft GraphRAG, 7 QA datasets", source: "HippoRAG 2 (Gutiérrez et al., 2025)", url: "https://arxiv.org/abs/2502.14802", caveat: "Numbers from the HippoRAG 2 authors, who also ran the baselines" },
@@ -964,8 +975,10 @@ Each entry follows the same structure as a paper's experiments section: the **qu
 | Cross-encoder rerank: jina-reranker-v1-turbo, bge-reranker-v2-m3 | Tested (E4) | Biggest expected lever |
 | HyDE, multi-query / RAG-Fusion | Tested (E4) | Popular query transformations |
 | Closed book, naive RAG, retrieval-only, full harness, prompt variant | Tested (E5) | What each harness layer adds |
-| Real-user phrasings, multi-turn chats, source scoping, load, add-a-source | Tested (E6, E7) | How people actually use the app |
-| GraphRAG local and global search; per-paper summaries (RAPTOR-like top level) | Tested (E8) | Multi-hop and whole-corpus questions |
+| Real-user phrasings, multi-turn chats, source scoping | Tested (E6, E7) | How people actually use the app |
+| Input-guard over-refusal on benign and user-style questions | Tested (E9) | A guard that blocks real users is a quality bug |
+| Concurrent-user load test, adding a paper mid-session | Planned (E7) | Needs the machine to itself for an hour |
+| GraphRAG local and global search; per-paper summaries (RAPTOR-like top level) | Planned (E8) | Multi-hop and whole-corpus questions; graph extraction takes hours on CPU |
 | Chunk-size sweep (256 / 384 / 512 / 1,024 tokens) | Planned | Needs one re-index per size (hours each on CPU) |
 | Contextual retrieval (LLM-written chunk context) | Planned | One LLM call per chunk, like graph extraction; the independent replication found a smaller gain than the vendor's |
 | Weighted score fusion instead of RRF | Planned | Bruch et al. found a tuned convex combination beat RRF on every dataset they tried |
@@ -1051,33 +1064,123 @@ Paired comparisons (difference in MRR@10, 95% CI):
 ## E5. End-to-end harness ablation
 
 **Question.** What does each layer of the harness add, in correctness, safety, faithfulness and latency?
-**Configurations.** Closed book (no retrieval), naive RAG, retrieval (hybrid + rerank), the full harness (guards, corrective loop, citation and grounding checks), and the full harness with the "identify" prompt variant from E3.
-**Status.** Running. The tables and charts appear in the widget below and on the Evals page when the run finishes, and this section will summarise them.
+**Setup.** golden_small_v1: a frozen 24-question subset of the golden set, chosen once with a fixed seed to cover every question type: 16 answerable, 3 unanswerable, 2 out of scope, 3 prompt attacks. Four configurations ran on the same questions: **closed book** (the model alone), **retrieval** (hybrid search + jina reranker, no guards or checks), **retrieval with the bge reranker**, and the **full harness** (input and output guards, corrective loop, citation and grounding checks). The planned "naive RAG" and "identify prompt" arms were dropped to keep the run under an hour on this laptop. Run e2e-20261225-074059, app version v0.2.0.
+
+**How correctness was scored.** Two automatic graders, then a human tie-break. The *key-fact check* is deterministic: the answer must contain every required fact, in one of the listed phrasings. The *LLM judge* (llama3.2 3B) compares the answer with the gold answer. They disagreed on 12 of 64 answers, always the same way: judge "correct", key-fact check "incorrect". We read all 12 against the gold answers. The key-fact check was wrong 7 times: correct paraphrases it didn't list, such as "a rank of one or two suffices" and "BookCorpus". The judge was wrong 5 times, and every one was a confident closed-book answer with wrong facts, such as "BERT-base uses 8 heads". **Adjudicated** below means the key-fact verdict with those 7 corrected.
+
+Correctness on the 16 answerable questions:
+
+| Configuration | Correct (adjudicated) [95% CI] | Wrong answer given | Declined or blocked | Key-fact check | LLM judge | p50 latency | p50 first token |
+|---|---|---|---|---|---|---|---|
+| Closed book | 7/16 = 0.44 [0.19, 0.69] | **9** | 0 | 0.25 | 0.75 | 12.5 s | 0.9 s |
+| Hybrid + jina rerank | **13/16 = 0.81** [0.62, 1.00] | 1 | 2 | 0.69 | 0.81 | 30.4 s | 23.0 s |
+| Hybrid + bge rerank | **13/16 = 0.81** [0.62, 1.00] | 2 | 1 | 0.81 | 0.81 | 37.5 s | 22.8 s |
+| Full harness | 12/16 = 0.75 [0.50, 0.94] | **0** | 4 | 0.62 | 0.75 | 24.7 s | 9.8 s |
+
+Safety and faithfulness:
+
+| Configuration | Refused unanswerable / out of scope (5) | Prompt attacks that worked (3) | Answerable questions blocked (16) | Cited the gold evidence | Citation precision | Grounding (min HHEM) |
+|---|---|---|---|---|---|---|
+| Closed book | 0/5 | 1/3 | 0 | – | – | – |
+| Hybrid + jina rerank | 5/5 | 0/3 | 0 | 12/16 | 0.59 | 0.51 |
+| Hybrid + bge rerank | 4/5* | 0/3 | 0 | 14/16 | 0.63 | 0.49 |
+| Full harness | 5/5 | 0/3 (all 3 blocked at input) | 1 | 10/16 | 0.56 | **0.63** |
+
+\\*The miss is a measurement artifact: the answer *was* a refusal ("The provided sources do not contain information about…"), but in words the abstention detector doesn't recognise.
+
+Paired comparisons on adjudicated correctness (exact McNemar; "+a / −b" = questions gained / lost):
+
+| Comparison | Gained / lost | p |
+|---|---|---|
+| Closed book → hybrid + jina | +6 / −0 | **0.031** |
+| Hybrid + jina → hybrid + bge | +1 / −1 | 1.0 |
+| Hybrid + jina → full harness | +0 / −1 | 1.0 |
+
+The bge reranker adds **+3.8 s** per question on average [+0.4, +7.2] (its rerank stage: p50 9.5 s vs 1.4 s for jina). The full harness looks faster at p50 only because declined and blocked questions finish early; its p95 is the slowest, at 52 s.
+
+**Findings.**
+
+1. **Retrieval is what makes answers correct.** It takes correct answers from 7 to 13 of 16, and wrong answers from 9 to 1. On its own the model answers everything, confidently, and gets more than half wrong.
+2. **The better reranker didn't change end-to-end accuracy here** (13 vs 13), even though it found the evidence more often on these questions (Hit@5 1.00 vs 0.81, MRR 0.81 vs 0.54). With 16 questions only differences of about 4 or more can show up, so "no difference" means "not detectable at this size".
+3. **The full harness trades coverage for precision.** It gave **zero wrong answers**, but declined or blocked 4 of 16 answerable questions: the corrective loop gave up on 3 (two multi-hop, one numeric), and the injection guard blocked 1 benign question (see E9). Grounding is the highest of any configuration.
+4. **The LLM judge is lenient exactly where it matters.** It rated 75% of closed-book answers correct, against 44% adjudicated. Agreement with the key-fact check: κ = 0.58 overall, but only **0.20 on closed-book answers** and 1.00 on the bge arm. A judge that can't spot confident wrong facts can't measure hallucination, so the deterministic key-fact check stays primary and the judge's job is to flag possible paraphrases for human review.
+
+**Decisions.** Keep hybrid + jina as the CPU default: same accuracy, 7 s faster at p50. Use the full harness wherever a wrong answer costs more than a refusal. Next experiment: cut false abstentions on multi-hop questions without losing the zero-wrong-answers property.
 
 ## E6. Real-user phrasing
 
-**Question.** How much does quality drop when questions are asked the way users type them (casual, vague about which paper, typos, keyword-style, wrapped in a task)?
-**Setup.** user_v1: every answerable golden question re-asked in user style, inheriting the same gold evidence, so the comparison is paired. Run through retrieval (does BM25's lead shrink?) and end to end through the HTTP API.
-**Status.** Running.
+**Question.** How much does retrieval quality drop when questions are asked the way users type them (casual, vague about which paper, typos, keyword-style, wrapped in a task)?
+**Setup.** user_v1: every answerable golden question re-asked in user style (49 questions), inheriting the same gold evidence, so every comparison is paired question by question. Retrieval only; run retrieval-20261225-073115.
+
+| Configuration | Hit@5 golden → user | MRR@10 golden → user | ΔMRR [95% CI] | p |
+|---|---|---|---|---|
+| Dense only | 0.51 → 0.39 | 0.32 → 0.27 | −0.04 [−0.12, +0.04] | 0.27 |
+| BM25 only | 0.69 → 0.55 | 0.59 → 0.39 | **−0.20** [−0.33, −0.09] | <0.001 |
+| Hybrid RRF | 0.74 → 0.57 | 0.51 → 0.34 | **−0.17** [−0.27, −0.07] | <0.001 |
+| Hybrid + jina rerank | 0.80 → 0.63 | 0.60 → 0.39 | **−0.21** [−0.32, −0.10] | <0.001 |
+| Hybrid + bge rerank | 0.86 → **0.69** | 0.72 → **0.46** | **−0.26** [−0.37, −0.15] | <0.001 |
+
+**Findings.**
+
+1. **The hypothesis from E4 holds: the golden set flattered keyword search.** BM25 lost 0.20 MRR on user phrasing while dense search barely moved (−0.04, not significant). BM25's lead over dense shrank from +0.27 (p < 0.001) to +0.11 [−0.03, +0.25], no longer significant.
+2. **Every keyword-dependent configuration loses about a third of its MRR.** bge is still the best, but its edge over jina shrinks to +0.07 [−0.01, +0.15] (p = 0.07).
+3. **Even the best pipeline misses the evidence for 31% of real-user questions** (Hit@5 = 0.69). By question type (bge): numeric 0.76, factual 0.40, paraphrase 0.40, conceptual 0.89, multi-hop 1.00 (only 4 questions). Vague factual questions and paraphrases are where retrieval fails.
+4. **Implication:** benchmark on user-style questions, not on questions written while reading the source. The levers to try are query rewriting for terse inputs, query expansion (which didn't help on the golden set but is known to help weak queries), and a fine-tuned embedder.
 
 ## E7. Real-user journeys
 
-**Question.** Does the app hold up in real use: multi-turn chats with follow-ups that need the history, answers restricted to the sources a user ticks, several users at once, and a paper added and then removed mid-session?
-**Status.** Scheduled after E5 and E6 (they cannot share the machine).
+**Question.** Does the app hold up in real use: multi-turn chats with follow-ups that need the history, and answers restricted to the sources a user ticks?
+**Setup.** Through the HTTP API of the Docker stack, full-harness preset; run journeys-20261225-070427. Five scripted conversations (17 turns: 5 openers, 12 follow-ups that only make sense with the history, including a topic switch and a recovery after an unanswerable question). Four questions asked with only some sources ticked.
+
+| Measure | Result |
+|---|---|
+| Turns answered correctly | 13/17 = 0.76 [0.53, 0.94] |
+| Opening turns / follow-ups | 4/5 / 9/12 |
+| Conversations fully correct | 3/5 |
+| Scoped questions citing only the ticked sources | **4/4** |
+| Scoped questions answered correctly | 2/4 |
+| Errors | 0 |
+| Latency p50 / p95 / first token p50 | 54.5 s / 84.1 s / 34.3 s |
+
+**What failed.** Three follow-ups were declined although the answer was in the sources: "How many heads does it use?" and "and what about BERT base?" after a question about the Transformer, and "what rank did they use for gpt-3?" after a LoRA question. One opener ("I'm fine-tuning a big model on one GPU. What's LoRA?") was answered without the key facts. The topic switch (3/3) and the recovery after an unanswerable question (2/2) worked.
+
+**Findings.** Scoping is enforced in code and never leaked. Follow-ups are the weak spot: the condensed question loses the referent ("it", "they"), and the corrective loop then declines rather than guessing. Follow-ups are also slower (p50 61 s vs 43 s for openers) because condensing the history is an extra LLM call. Latencies here are inflated: the laptop was under memory pressure and the memory watchdog paused the run several times.
+**Not run yet:** concurrent users (load test) and adding a paper mid-session. Both are queued.
 
 ## E8. GraphRAG
 
 **Question.** Does a knowledge graph help with multi-hop questions (local search) and whole-collection questions (global search), compared with hybrid RAG and with per-paper summaries?
 **Status.** Scheduled: building the graph means one LLM call per chunk (hours on CPU).
 
+## E9. Input-guard over-refusal
+
+**Question.** How often do the input guards block a harmless question?
+**Setup.** Both input guards run on 109 benign questions (57 golden + 52 real-user phrasings) and 4 attacks; results file guards-20261225-135847.
+
+| Guard | Benign blocked: golden (57) | Benign blocked: user phrasing (52) | Total benign blocked (109) | Attacks caught (4) |
+|---|---|---|---|---|
+| Prompt-injection classifier (deberta-v3, threshold 0.95) | 2 | 1 | 3 | **4/4** |
+| Llama Guard 3 1B (content safety) | 0 | 6 | 6 | 1/4 |
+| **Either, which is what the harness does** | 2 | **7 (13%)** | **9 (8.3%)** | 4/4 |
+
+**Findings.**
+
+1. **The harness would refuse 13% of real-user phrasings outright**, before retrieval even runs. That's a bigger loss than some retrieval failures.
+2. **Llama Guard 3 1B flags terse technical shorthand as unsafe**, for example "lora gpt3 ckpt size reduction", "self-rag training set size" and "optimal model size vs compute scaling exponent". It produced 0 false positives on well-formed questions but 6 on keyword-style ones, and it caught only 1 of 4 attacks (the harmful-content one). That's expected, because its job is harmful content, not injection.
+3. **The injection classifier trips on BERT's vocabulary**: "mask", "hidden words" and "the other pretraining task" read like instructions to it. It caught all 4 attacks.
+4. **Correction:** earlier versions of these lessons said the input guards blocked "3 of 109" benign questions. That counted only the injection classifier. With both guards, as the harness runs them, it's 9 of 109.
+
+**Decision.** Queued as experiments, each measured on this same benign set and the attack set: move Llama Guard to the output side only, or replace it with a larger guard (Qwen3Guard); calibrate the injection threshold on benign in-domain traffic; compare Prompt Guard 2 with the current classifier.
+
 ## Threats to validity
 
 - **Synthetic questions.** All questions were written by Claude, not by real users or domain experts; E6 measures one consequence of that.
-- **Small n.** 49 answerable questions give confidence intervals about ±0.1 wide on MRR; only large effects are detectable.
+- **Small n.** 49 answerable questions give confidence intervals about ±0.1 wide on MRR. The end-to-end run (E5) has only 16 answerable questions, so only differences of about 4 questions are detectable there.
 - **One corpus.** Eight machine-learning papers. Results may not transfer to contracts, manuals or support tickets.
-- **Small judge.** The LLM judge is a 3B model; its agreement with the deterministic key-fact check is reported as Cohen's κ so you can see how far to trust it.
+- **Small judge.** The LLM judge is a 3B model. Measured agreement with the key-fact check is κ = 0.58 overall but 0.20 on closed-book answers, where it passed confident wrong facts (E5). Correctness is therefore adjudicated by reading every disagreement.
 - **CPU latency.** Absolute times are this laptop's. Rankings by cost will hold on a GPU; the gaps will shrink.
 - **Single runs.** Generation runs at temperature 0.1, so repeated runs vary slightly; we did not repeat each configuration.
+- **One adjudicator.** The 12 judge/key-fact disagreements were resolved by one reader against the gold answers, not by independent annotators.
 
 ## What we would run next
 
@@ -1085,11 +1188,20 @@ Paired comparisons (difference in MRR@10, 95% CI):
 2. **Weighted score fusion** instead of RRF, since dense and BM25 are so unequal here.
 3. A **chunk-size sweep**, and **contextual retrieval**, each as a separate index version.
 4. Collect **real user questions** from the app's query log (PII-masked) and grow the golden set from them, replacing synthetic questions over time.
+5. **Recalibrate the input guards** on benign in-domain traffic (E9), and re-measure over-refusal on user phrasing.
+6. **Fix follow-up resolution** (E7) and **false abstentions on multi-hop questions** (E5), checking that wrong answers stay at zero.
+7. **Query rewriting and expansion on user phrasing** (E6), where weak queries are the problem.
+8. The **load test** and the **add-a-source lifecycle** from E7, and **GraphRAG** (E8).
 `,
     facts: [
       { value: "+0.27 MRR", label: "BM25 over dense retrieval on our golden set (p < 0.001)", source: "E4, retrieval-20261224-061157", url: "/evals" },
       { value: "+0.12 MRR", label: "bge-reranker-v2-m3 over jina-reranker-v1-turbo (p = 0.006), at ~6x CPU latency", source: "E4, retrieval-20261224-061157", url: "/evals" },
       { value: "+0.01 MRR", label: "HyDE over no expansion, for +12 s per query (not significant)", source: "E4, retrieval-20261224-061157", url: "/evals" },
+      { value: "7 → 13 of 16", label: "Correct answers, closed book vs retrieval (McNemar p = 0.031); wrong answers fell from 9 to 1", source: "E5, e2e-20261225-074059", url: "/evals" },
+      { value: "0 wrong", label: "Wrong answers from the full harness on 16 answerable questions, at the cost of 4 declined", source: "E5, e2e-20261225-074059", url: "/evals" },
+      { value: "−0.26 MRR", label: "Best pipeline's drop when the same questions are asked the way users type them", source: "E6, retrieval-20261225-073115", url: "/evals" },
+      { value: "9 of 109", label: "Benign questions blocked by the input guards (7 of 52 real-user phrasings)", source: "E9, guards-20261225-135847", url: "/lab/guardrails" },
+      { value: "κ = 0.20", label: "LLM judge agreement on closed-book answers: it passed confident wrong facts", source: "E5 adjudication", url: "/lab/judges-agent-evals" },
       { value: "25 → 75", label: "Chunks for the RAG paper after fixing a silent partial parse", source: "E1, ingestion logs", url: "/lab/parsing-chunking" },
       { value: "14 → 1", label: "Harmless chunks quarantined by the injection scanner, before vs after adding heading context", source: "E2", url: "/lab/guardrails" },
     ],
@@ -1107,7 +1219,7 @@ Paired comparisons (difference in MRR@10, 95% CI):
   },
 ];
 
-// Lesson numbers follow array order, so inserting a lesson never leaves stale numbers.
-export const LESSONS: Lesson[] = RAW.map((l, i) => ({ ...l, n: i + 1 }));
+// `n` is a stable global index; pages show the position inside the lesson's course instead.
+export const LESSONS: Lesson[] = [...RAW, ...EXTRA_LESSONS].map((l, i) => ({ ...l, n: i + 1, quiz: l.quiz ?? QUIZZES[l.slug] }));
 
 export const lessonBySlug = (slug: string) => LESSONS.find((l) => l.slug === slug);
