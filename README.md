@@ -103,17 +103,60 @@ docker compose run --rm -v ./data/state:/import:ro api migrate --from /import
 
 ## Development setup (no Docker)
 
+Prerequisites: [uv](https://docs.astral.sh/uv/), Node.js 22+, and [Ollama](https://ollama.com) running with
+the models pulled (the `ollama pull` lines under Quick start). This mode uses SQLite and an embedded Qdrant
+instead of Postgres and a Qdrant server, and it is the only mode in which the **hands-on labs** run (they
+execute your code, so they are switched off when `GW_ENV=prod`, as in Docker).
+
+One-time setup:
+
 ```bash
+python scripts/download_corpus.py            # the 8 demo papers into data/raw/
+
 cd backend
 uv sync --extra dev --extra evals --extra drift
 uv run python scripts/download_models.py     # rerankers, guards, Docling models (~3 GB)
-uv run groundwork seed --process             # SQLite + embedded Qdrant under data/state/
+uv run groundwork seed --process             # SQLite + embedded Qdrant under data/state/ (slow on CPU)
 uv run groundwork serve --reload             # API on :8000 with an embedded worker
 
 cd ../frontend
 npm install
 npm run dev                                  # UI on :3000
 ```
+
+The UI calls the API at `http://localhost:8000` unless `frontend/.env.local` sets another address, e.g.
+`NEXT_PUBLIC_API_URL=http://localhost:8010`. Then start the API with `--port 8010` to match.
+
+## Starting and stopping it again
+
+After the one-time setup, the papers stay indexed: nothing is downloaded or re-ingested.
+
+**Without Docker** (labs work). Start the Ollama app first, then in two terminals:
+
+```powershell
+cd backend; uv run groundwork serve --port 8000     # use the port in frontend/.env.local, if set
+```
+
+```powershell
+cd frontend; npm run dev
+```
+
+Open http://localhost:3000. To read the course only, the second terminal is enough: lessons, quizzes and
+most widgets need no API; the labs, the live tokenizer and embeddings widgets, and notebooks do.
+Stop with `Ctrl+C` in each terminal, and quit Ollama from the system tray to free its memory.
+
+**With Docker** (production-like; labs off). Start Docker Desktop and the Ollama app, then:
+
+```powershell
+docker compose up -d        # no --build needed unless the code changed
+```
+
+Stop with `docker compose stop` (keeps the data) or `docker compose down` (removes the containers;
+the data volumes stay). `docker compose down -v` also deletes the data: avoid it unless you mean to
+start from scratch.
+
+Memory: the API and UI use about 1.5 GB while idle; asking a notebook question loads the 4B answer
+model (about 3.5 GB more). Ollama unloads models after about 5 minutes without use.
 
 ## Command line
 
@@ -124,7 +167,7 @@ npm run dev                                  # UI on :3000
 | `groundwork seed [--all] [--process]` | Create the demo notebook from `data/corpus.yaml` |
 | `groundwork add --notebook ID --file PATH` | Add a source |
 | `groundwork reprocess` | Re-ingest sources as a new version; the old version keeps serving |
-| `groundwork eval KIND` | Offline evals: `validate`, `retrieval`, `e2e`, `judge`, `global`, `journeys`, `lifecycle`, `report` |
+| `groundwork eval KIND` | Offline evals: `validate`, `retrieval`, `e2e`, `judge`, `global`, `journeys`, `lifecycle`, `report`, `guards` (input-guard calibration), `followups` (follow-up condensing) |
 | `groundwork graph build` | Build the GraphRAG index (entities, relations, communities) |
 | `groundwork drift` | Evidently drift report: recent questions vs a reference window |
 | `groundwork migrate --from DIR` | Copy a development install into the server stack |
