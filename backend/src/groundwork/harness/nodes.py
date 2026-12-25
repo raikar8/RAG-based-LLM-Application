@@ -231,20 +231,25 @@ class _Standalone(BaseModel):
     question: str
 
 
+async def condense_question(question: str, history: list[dict]) -> tuple[str, bool]:
+    """Rewrite a follow-up as a standalone question. Shared by the graph node and the follow-up eval."""
+    convo = P.format_history(history)
+    out = await structured(
+        chat_model(temperature=0, max_tokens=120, streaming=False),
+        [SystemMessage(P.CONDENSE_SYSTEM), HumanMessage(f"Conversation:\n{convo}\n\nLatest message: {question}")],
+        _Standalone,
+    )
+    return (out.question.strip() if out else "") or question, out is not None
+
+
 @traced("condense")
 async def condense(state: RagState, runtime: Runtime[HarnessContext]):
     ctx = runtime.context
     q = state["question"]
     if not ctx.history or not ctx.config.condense_history:
         return {"standalone_question": q}, {"skipped": True, "reason": "no conversation history"}
-    convo = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in ctx.history[-4:])
-    out = await structured(
-        chat_model(temperature=0, max_tokens=120, streaming=False),
-        [SystemMessage(P.CONDENSE_SYSTEM), HumanMessage(f"Conversation:\n{convo}\n\nLatest message: {q}")],
-        _Standalone,
-    )
-    standalone = (out.question.strip() if out else "") or q
-    return {"standalone_question": standalone}, {"original": q, "standalone": standalone, "llm_ok": out is not None}
+    standalone, ok = await condense_question(q, ctx.history)
+    return {"standalone_question": standalone}, {"original": q, "standalone": standalone, "llm_ok": ok}
 
 
 class _Query(BaseModel):

@@ -1,0 +1,73 @@
+# Follow-up condensing (experiment E10). Written by Claude for this project.
+#
+# What is scored: ONLY the standalone question the condenser writes for a follow-up, checked
+# deterministically. Every group in `must` needs one alternative (case-insensitive substring);
+# nothing in `must_not` may appear. This isolates the condenser from retrieval and generation, so a
+# prompt change can be measured in seconds per turn instead of a minute.
+#
+# dev   the conversations below, with short scripted assistant answers. Used to change the condenser.
+# test  the 12 follow-ups of journeys_v1, with the REAL assistant answers from run
+#       journeys-20261225-070427 as history. Criteria fixed before any condenser change was tried.
+#       Afterwards the full journeys conversations are re-run end to end through the API.
+version: 1
+dev:
+  # Each turn: the user's message, the assistant's reply to it (history for the next turn), and for
+  # follow-ups the criteria for the standalone question.
+  - id: d-flash
+    turns:
+      - {user: "What problem does FlashAttention solve?", assistant: "FlashAttention makes exact attention faster and more memory-efficient by reducing reads and writes between GPU high-bandwidth memory (HBM) and on-chip SRAM, using tiling [S1]."}
+      - {user: "how much faster is it on GPT-2?", must: [["flashattention", "flash attention"], ["gpt-2", "gpt2"]], assistant: "Up to 3x faster end to end than the HuggingFace implementation on GPT-2 [S2]."}
+      - {user: "does it change the attention output at all?", must: [["flashattention", "flash attention"], ["exact", "output", "approximat"]]}
+  - id: d-bert
+    turns:
+      - {user: "What are BERT's two pre-training tasks?", assistant: "BERT is pre-trained with a masked language model (MLM) objective and next sentence prediction (NSP) [S1]."}
+      - {user: "what fraction of tokens get masked in the first one?", must: [["bert"], ["mask"]], must_not: ["next sentence"], assistant: "15% of WordPiece tokens are selected for masking [S2]."}
+      - {user: "and is the second one actually useful?", must: [["next sentence", "nsp"]], must_not: ["masked language"]}
+  - id: d-ellipsis
+    turns:
+      - {user: "How many layers does BERT-base have?", assistant: "BERT-base has 12 layers (Transformer blocks) [S1]."}
+      - {user: "and BERT-large?", must: [["bert-large", "bert large"], ["layer"]], must_not: ["bert-base", "bert base"], assistant: "BERT-large has 24 layers [S1]."}
+      - {user: "what about its hidden size?", must: [["bert-large", "bert large"], ["hidden"]]}
+  - id: d-rag
+    turns:
+      - {user: "Explain RAG-Sequence vs RAG-Token.", assistant: "RAG-Sequence uses the same retrieved document for the whole output sequence, while RAG-Token can use a different document for each generated token [S1]."}
+      - {user: "which one did better on open-domain QA?", must: [["rag-sequence", "rag-token", "rag"], ["open-domain", "qa", "question answering"]], assistant: "Results are close; RAG-Sequence scored slightly higher on some open-domain QA benchmarks [S2]."}
+      - {user: "what retriever do they use?", must: [["rag", "retrieval-augmented"], ["retriever"]]}
+  - id: d-scaling
+    turns:
+      - {user: "What do Kaplan et al. say about model size and loss?", assistant: "Loss scales as a power law with model size N, dataset size D and compute C, when not bottlenecked by the other two [S1]."}
+      - {user: "what's the exponent for model size?", must: [["kaplan", "scaling law"], ["exponent"], ["model size", "parameters", "(n)", " n "]], assistant: "About 0.076 for loss versus non-embedding parameters N [S2]."}
+      - {user: "so should I train a bigger model or train longer?", must: [["kaplan", "scaling law", "compute"], ["model size", "bigger", "larger"]]}
+  - id: d-switch
+    turns:
+      - {user: "What is LoRA's main idea?", assistant: "LoRA freezes the pretrained weights and injects trainable low-rank decomposition matrices into each Transformer layer [S1]."}
+      - {user: "new question: what is Self-RAG?", must: [["self-rag"]], must_not: ["lora"], assistant: "Self-RAG trains a model to retrieve on demand and to reflect on its outputs using special reflection tokens [S2]."}
+      - {user: "how does it decide when to retrieve?", must: [["self-rag"], ["retriev"]], must_not: ["lora"]}
+  - id: d-dpo
+    turns:
+      - {user: "How does DPO differ from RLHF?", assistant: "DPO optimises the policy directly on preference data with a classification-style loss, without training a separate reward model or running RL [S1]."}
+      - {user: "what models did they test it on?", must: [["dpo", "direct preference"], ["model"]], assistant: "Experiments use GPT-2-size models and Pythia-2.8B, among others [S2]."}
+      - {user: "is it more stable?", must: [["dpo", "direct preference"], ["stab"]]}
+  - id: d-numbers
+    turns:
+      - {user: "What learning rate schedule did the Transformer use?", assistant: "It increases the learning rate linearly for the first warmup_steps training steps, then decreases it proportionally to the inverse square root of the step number, with warmup_steps = 4000 [S1]."}
+      - {user: "why that many warmup steps?", must: [["transformer"], ["warmup"]], assistant: "I couldn't find this in the selected sources."}
+      - {user: "and which optimizer?", must: [["transformer"], ["optimi"]], must_not: ["warmup step"]}
+  - id: d-compare
+    turns:
+      - {user: "What does LoRA save on GPT-3 175B?", assistant: "It reduces trainable parameters by 10,000 times and GPU memory by 3 times compared with full fine-tuning [S1]."}
+      - {user: "how does that compare with prefix tuning?", must: [["lora"], ["prefix"]], assistant: "LoRA matches or beats prefix-embedding and prefix-layer tuning on GPT-3 benchmarks [S2]."}
+      - {user: "which rank works best?", must: [["lora"], ["rank"]]}
+test:
+  conv-transformer#2: {must: [["transformer"], ["head"]]}
+  conv-transformer#3: {must: [["bert"], ["head"]], must_not: ["the transformer"]}
+  conv-transformer#4: {must: [["transformer"], ["dropout"]]}
+  conv-transformer#5: {must: [["dropout"]]}
+  conv-lora#2: {must: [["lora", "low-rank adaptation"], ["rank"], ["gpt-3", "gpt3"]]}
+  conv-lora#3: {must: [["lora", "low-rank adaptation"], ["inference"]]}
+  conv-lora#4: {must: [["lora", "low-rank adaptation"], ["adapter"]]}
+  conv-dpo#2: {must: [["dpo", "direct preference"], ["beta", "β"]]}
+  conv-dpo#3: {must: [["dpo", "direct preference"], ["dialogue"]]}
+  conv-topic-switch#2: {must: [["flashattention", "flash attention"], ["bert"]], must_not: ["340"]}
+  conv-topic-switch#3: {must: [["flashattention", "flash attention"], ["gpt-2", "gpt2"]], must_not: ["bert"]}
+  conv-recover#2: {must: [["self-rag"], ["reflection"]], must_not: ["mamba"]}

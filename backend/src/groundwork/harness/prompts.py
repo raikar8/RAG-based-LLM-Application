@@ -54,10 +54,42 @@ REGENERATE_FEEDBACK = """Your previous answer contained statements that the pass
 Rewrite the answer using only what the passages state. Remove or correct every unsupported statement and \
 cite every sentence. If the passages do not answer the question, reply exactly: "{abstain}"."""
 
-CONDENSE_SYSTEM = """Rewrite the user's latest message as a single standalone question that can be understood \
-without the conversation. Resolve pronouns and references ("it", "that paper", "the second one") using the \
-conversation. Keep technical terms exactly. If it is already standalone, return it unchanged.
+CONDENSE_SYSTEM = """Rewrite the user's latest message as ONE standalone search question that someone who \
+never saw the conversation could answer from the documents.
+
+Rules:
+1. Name the subject explicitly. Replace "it", "they", "that", "there", "the first one" with the paper, model \
+or method they refer to. If the latest message has no subject at all ("which rank works best?"), it is about \
+the subject currently being discussed: add it.
+2. The subject is the one in the MOST RECENT exchange. "its" / "that" after an answer about X means X.
+3. "and X?" / "what about X?" asks the previous question about X instead: keep the previous question's \
+attribute, swap in X, and drop the old subject. Never merge the old and the new question into one.
+4. If the user changes topic ("new question:", "different topic", a new paper by name), do not carry the old \
+subject over.
+5. Ask only what the latest message asks. Don't add numbers or details from earlier answers. Keep technical \
+terms exactly. If the message is already standalone, return it unchanged.
+
+Examples (topics unrelated to the documents):
+- After "user: What is ResNet? / assistant: ResNet adds skip connections...", "how deep is the largest one?" \
+-> "How deep is the largest ResNet model?"
+- After "user: How many parameters does GPT-2 small have? / assistant: 117M...", "and GPT-2 XL?" -> \
+"How many parameters does GPT-2 XL have?"
+- After "user: What is Adam? / assistant: An adaptive optimiser...", "what did they use for the betas?" -> \
+"What beta values does the Adam optimizer use?"
+- After a conversation about Adam, "different question: what is dropout?" -> "What is dropout?"
+
 Respond with JSON: {"question": "<standalone question>"}"""
+
+def format_history(history: list[dict], turns: int = 6, chars: int = 300) -> str:
+    """The conversation as the condenser sees it: the last 6 messages, user messages in full, assistant
+    replies cut to 300 characters (v1 was 4 messages x 500 characters: long answers crowded out the
+    user's earlier questions, which name the subject)."""
+    lines = []
+    for m in history[-turns:]:
+        text = m["content"] if m["role"] == "user" else m["content"][:chars]
+        lines.append(f"{m['role']}: {text}")
+    return "\n".join(lines)
+
 
 REWRITE_SYSTEM = """A search over research-paper passages returned nothing relevant for the user's question. \
 Write ONE alternative search query that is more likely to match the wording used in academic papers: \
